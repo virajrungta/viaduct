@@ -3,7 +3,9 @@
 #  - saves the install-time settings where kipcb can read them
 #  - welcomes the user after install, and announces new versions after an update
 #  - warns (only) when a required tool is missing
-# Fast and dependency-free: checks for files, never loads KiCad, never goes online.
+# Fast and dependency-free: checks for files and never loads KiCad. Its only network use is a
+# once-a-day check for a newer Viaduct release, in the background (never delays the session;
+# VIADUCT_NO_UPDATE_CHECK=1 turns it off).
 # Written so each command stands on its own (no commands hidden inside strings).
 set -u
 
@@ -126,11 +128,48 @@ SEEN=""
 [[ -f "$SEEN_FILE" ]] && SEEN="$(cat "$SEEN_FILE" 2>/dev/null)"
 msg=""
 if [[ -z "$SEEN" ]]; then
-  msg="Viaduct V$VERSION installed. Try: /viaduct:design a USB-C powered board with an ESP32 and a temperature sensor. Defaults: $FAB, $BUILD, layers $LAYERS (change with /plugin configure viaduct@viaduct). Viaduct is free and open source; if it helps you, a star on GitHub helps other people find it: https://github.com/virajrungta/viaduct"
+  msg="Viaduct V$VERSION installed. Try: /viaduct:design a USB-C powered board with an ESP32 and a temperature sensor. Defaults: $FAB, $BUILD, layers $LAYERS (change with /plugin configure viaduct@viaduct). To get new versions automatically: /plugin, Marketplaces, viaduct, Enable auto-update. Viaduct is free and open source; if it helps you, a star on GitHub helps other people find it: https://github.com/virajrungta/viaduct"
 elif [[ "$SEEN" != "$VERSION" ]]; then
   msg="Viaduct updated to V$VERSION. What's new: https://github.com/virajrungta/viaduct/releases/tag/v$VERSION"
 fi
 echo "$VERSION" > "$SEEN_FILE" 2>/dev/null
+
+# 3b. newer release available? Read the cached answer now (instant); refresh it in the background
+# at most once a day: GitHub's releases/latest redirect names the newest tag (no API, no data sent).
+LATEST_FILE="$SETTINGS_DIR/latest-version"
+LATEST=""
+[[ -f "$LATEST_FILE" ]] && LATEST="$(head -1 "$LATEST_FILE" 2>/dev/null)"
+if [[ -z "${VIADUCT_NO_UPDATE_CHECK:-}" ]] && command -v curl >/dev/null 2>&1; then
+  stale=1
+  if [[ -f "$LATEST_FILE" ]] && [[ -n "$(find "$LATEST_FILE" -mmin -1440 2>/dev/null)" ]]; then
+    stale=0
+  fi
+  if [[ $stale == 1 ]]; then
+    (
+      url="$(curl -fsSL -m 5 -o /dev/null -w '%{url_effective}' https://github.com/virajrungta/viaduct/releases/latest 2>/dev/null)"
+      tag="${url##*/tag/v}"
+      if [[ "$tag" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+        printf '%s\n' "$tag" > "$LATEST_FILE"
+      else
+        touch "$LATEST_FILE"
+      fi
+    ) >/dev/null 2>&1 &
+    disown 2>/dev/null
+  fi
+fi
+newer=0
+if [[ "$LATEST" =~ ^[0-9]+(\.[0-9]+)*$ && "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  IFS=. read -r l1 l2 l3 <<< "$LATEST"
+  IFS=. read -r v1 v2 v3 <<< "$VERSION"
+  for pair in "${l1:-0} ${v1:-0}" "${l2:-0} ${v2:-0}" "${l3:-0} ${v3:-0}"; do
+    read -r a b <<< "$pair"
+    if (( 10#$a > 10#$b )); then newer=1; break; fi
+    if (( 10#$a < 10#$b )); then break; fi
+  done
+fi
+if [[ $newer == 1 ]]; then
+  msg="${msg:+$msg }Viaduct V$LATEST is out (you have V$VERSION). Update: claude plugin update viaduct@viaduct, then restart Claude Code (or let it update itself: /plugin, Marketplaces, viaduct, Enable auto-update). What's new: https://github.com/virajrungta/viaduct/releases/tag/v$LATEST"
+fi
 
 if (( ${#missing[@]} )); then
   needs=""

@@ -362,23 +362,41 @@ class Design(object):
             if v is not None and v > 0:
                 rails[net] = v
 
-        # logic levels: chips on different supplies driving one signal net
+        # logic levels: chips on different supplies sharing one signal net. Overvoltage is only a
+        # risk when the higher-voltage part drives the net; a 3.3 V MCU driving a 5 V-supplied
+        # part's inputs (a motor driver on VM) only needs that input to see 3.3 V as high, so it
+        # is one note, not a warning per net. Open-drain pins take the pull-up's level: ignored.
         chip = lambda c: c.ref.rstrip("0123456789") in ("U", "IC", "M", "A")
+        drives = ("output", "bidirectional", "tri_state", "unspecified")
+        receive_only = []
         for net, pins in sorted(self.nets.items()):
             if net in self.power_nets or net in rails:
                 continue
             sides = {}
+            driving = {}
             for ref, num in pins:
                 c = self.by_ref[ref]
-                if not chip(c) or self.pin_type((ref, num)) in ("passive", "power_in", "power_out", "no_connect"):
+                t = self.pin_type((ref, num))
+                if not chip(c) or t in ("passive", "power_in", "power_out", "no_connect",
+                                        "open_collector", "open_emitter"):
                     continue
                 v = self.supply_of(c, rails)
                 if v is not None:
                     sides.setdefault(v, set()).add(ref)
+                    if t in drives:
+                        driving.setdefault(v, set()).add(ref)
             if len(sides) > 1 and max(sides) - min(sides) > 0.6:
                 desc = " and ".join("%s (%gV)" % (", ".join(sorted(refs)), v) for v, refs in sorted(sides.items()))
-                self.warnings.append("logic levels: net %s connects %s; check the lower-voltage part is "
-                                     "tolerant of %gV, or add a level shifter" % (net, desc, max(sides)))
+                if driving.get(max(sides)):
+                    self.warnings.append("logic levels: net %s connects %s; check the lower-voltage part is "
+                                         "tolerant of %gV, or add a level shifter" % (net, desc, max(sides)))
+                else:
+                    receive_only.append((net, desc))
+        if receive_only:
+            self.notes.append("logic levels: %s driven by the lower-voltage part into inputs on a higher supply "
+                              "(%s); fine when those inputs accept it as high (most motor drivers and 5 V-tolerant "
+                              "logic do; check VIH in the datasheet)" % (
+                                  ", ".join(n for n, _ in receive_only), receive_only[0][1]))
 
         # capacitor voltage ratings (catalog parts carry the rating of their LCSC part)
         for c in self.components:

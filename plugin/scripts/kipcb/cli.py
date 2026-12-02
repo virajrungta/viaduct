@@ -530,7 +530,7 @@ def main(argv=None):
     p = sp.add_parser("run", help="spec -> checked, routed board + manufacturing files + final report")
     p.add_argument("spec"); p.add_argument("-o", "--out", help="output dir (default: <spec dir>/<name>)")
     p.add_argument("--no-fab", action="store_true", help="stop after routing")
-    p.add_argument("--force", action="store_true", help="rebuild even if the spec is unchanged")
+    p.add_argument("--force", action="store_true", help="rebuild the whole board: re-place and re-route everything, even if the spec is unchanged")
     p.add_argument("--passes", type=int, default=100); p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--until", choices=["build", "preflight", "route"],
                    help="stop after this stage (each stage ends with a 'checkpoint:' line)")

@@ -18,19 +18,21 @@ Flatpak so that `python3 -c "import pcbnew"` works.
 
 ## 2. Install the plugin
 
-In Claude Code, run:
+In Claude Code, run these two commands:
 
 ```text
-/plugin install pcb --marketplace virajrungta/viaduct
+/plugin marketplace add virajrungta/viaduct
+/plugin install viaduct@viaduct
 ```
 
-Confirm the marketplace and choose **Install for you**. A setup form asks for
+(From a terminal: `claude plugin marketplace add virajrungta/viaduct`, then
+`claude plugin install viaduct@viaduct`.) Choose **Install for you**. A setup form asks for
 your usual manufacturer, how boards get built (assembled or hand-soldered),
 your default layer count, and whether kipcb may learn from your boards
 (locally). Change these later with `/plugin configure viaduct@viaduct`.
 
 Turn on auto-update so weekly versions arrive automatically: `/plugin` →
-**Marketplaces** → **pcb-claude-plugin** → **Enable auto-update**.
+**Marketplaces** → **viaduct** → **Enable auto-update**.
 
 Start a new session. The plugin welcomes you and checks your toolchain.
 

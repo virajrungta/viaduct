@@ -222,7 +222,7 @@ def _auto_hints(design):
     return hints
 
 
-def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, refine=2, seed=None):
+def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, refine=2, seed=None, pinned=None):
     parts = []
     net_sizes = {n: len(p) for n, p in design.nets.items()}
     deps = _dependents(design)
@@ -241,6 +241,11 @@ def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, 
         hint = _resolve_near(design, c.place)
         if c.ref in auto:
             hint = dict(hint or {}, **auto[c.ref])
+        if pinned and c.ref in pinned:       # board editing: an unchanged part stays put
+            x, y, rot = pinned[c.ref]
+            hint = {"x": x, "y": y, "rot": rot}
+            if (c.place or {}).get("side"):
+                hint["side"] = c.place["side"]
         parts.append(place.Part(c.ref, c.fp.courtyard, pads, hint,
                                 len(c.fp.pads), margin, c.fp.court_rects))
         parts[-1].bonus = bonus
@@ -441,7 +446,7 @@ def shrink_to_fit(design, sch_builder, W, H, max_steps=8):
     return W, H, best
 
 
-def build(design, sch_builder, pcb_path, placement=None):
+def build(design, sch_builder, pcb_path, placement=None, pinned=None):
     notes = []
     pn = pcbnew()
     board = pn.NewBoard(pcb_path)
@@ -483,7 +488,7 @@ def build(design, sch_builder, pcb_path, placement=None):
 
     if placement is None:
         shrunk = None
-        if auto_sized(design) and design.board.get("auto_shrink", True):
+        if not pinned and auto_sized(design) and design.board.get("auto_shrink", True):
             W2, H2, shrunk = shrink_to_fit(design, sch_builder, W, H)
             if shrunk:
                 notes.append("auto-size shrank the board from %.0f x %.0f to %.0f x %.0f mm" % (W, H, W2, H2))
@@ -491,7 +496,7 @@ def build(design, sch_builder, pcb_path, placement=None):
                 W, H, placement, failed = W2, H2, shrunk, []
                 hole_size, hole_pos, holes = _holes(design, W, H)
         if not shrunk:
-            placement, failed, log = compute_placement(design, sch_builder, W, H, holes)
+            placement, failed, log = compute_placement(design, sch_builder, W, H, holes, pinned=pinned)
             notes.extend(log)
     else:
         failed = []

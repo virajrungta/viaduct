@@ -120,24 +120,30 @@ def lookup(codes, refresh=False):
     cache = _load_cache()
     out = {}
     now = time.time()
-    dirty = False
+    misses = []
     for code in codes:
         code = normalize(code)
         hit = cache.get(code)
         if hit and not refresh and now - hit.get("_t", 0) < TTL:
             out[code] = hit
-            continue
-        info = _fetch(code)
-        if info is None:
-            out[code] = {"code": code, "found": False, "error": "network"}
-            continue
-        info["_t"] = now
-        cache[code] = info
-        out[code] = info
-        dirty = True
-        time.sleep(0.3)          # be gentle with the public API
-    if dirty:
-        _save_cache(cache)
+        elif code not in misses:
+            misses.append(code)
+    if misses:
+        # V3: a few lookups at once instead of one every 0.3 s (still gentle: at most 4 in flight)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            fetched = list(ex.map(_fetch, misses))
+        dirty = False
+        for code, info in zip(misses, fetched):
+            if info is None:
+                out[code] = {"code": code, "found": False, "error": "network"}
+                continue
+            info["_t"] = now
+            cache[code] = info
+            out[code] = info
+            dirty = True
+        if dirty:
+            _save_cache(cache)
     return out
 
 

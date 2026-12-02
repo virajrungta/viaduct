@@ -1,13 +1,39 @@
 # Changelog
 
-All notable changes to the PCB Design plugin. Versions are released weekly as
-`V<major>.<minor>` (V1.0, V1.1, …). Add notes under **Unreleased** as you work;
+All notable changes to the PCB Design plugin. Feature releases are
+`V<major>.<minor>` (V3.0, V3.1, …) and each carries something you'll notice;
+minor fixes ship on their own as patch releases, `V<major>.<minor>.<patch>`
+(V3.0.1, V3.0.2, …). Add notes under **Unreleased** as you work;
 `scripts/release.sh <version>` moves them under the new version, tags the
 release and publishes it on GitHub.
 
 ## Unreleased
 
 _Nothing yet._
+
+## V3.0 - 2026-12-02
+
+**Viaduct 3: 61% fewer tokens per board, edits in seconds, and boards that fix themselves**
+
+![Tokens per design: V2.16 466k, V3.0 184k](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v3-tokens.png)
+
+![Changing a finished board: a value change takes 6 s instead of an 11-minute rebuild](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v3-edits.png)
+
+![Engine and board quality, V2.16 vs V3.0](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v3-vs-v216.png)
+
+- **Edit a finished board instead of rebuilding it.** After a board is routed, change the spec and run `kipcb run` again: parts you didn't touch stay exactly where they are and keep their routing, new or changed parts are placed around them, and only their connections are routed. On a 42-part ESP32-S3 board that takes 11 minutes to build, a value change now takes 6 s (the copper doesn't change at all) and adding or removing an LED and its resistor takes 30 s; on a 20-part ESP32-C3 board, 5 to 9 s. Moving a part is the hard case: when the router can't finish around the kept copper, it rips up the nearby nets, and if that fails too it routes the whole board again with the same placement (3 min 50 s instead of 11 min on the big board). Changes to `board`, `rules`, `net_classes` or `rails` still rebuild everything, as does `--force`, and the run says why. Measured with `benchmarks/edit_seq.sh`.
+- **JLCPCB part numbers are filled in for you.** Resistors, capacitors and inductors get an LCSC number when the value and package match a JLCPCB part exactly (basic parts first, capacitors rated 10 V or more); chips get one when the part number and package match exactly. Anything ambiguous is left for you and listed. The picks are in `reports/lcsc_auto.json`, and the report reminds you to check them in JLCPCB's BOM preview. Offline, nothing changes.
+- **Placement fixes are applied automatically.** When preflight suggests a `place` hint for a part your spec doesn't place itself, `kipcb run` applies it, rebuilds, and keeps the result only if it's better. Hints a part already has are no longer suggested again; preflight says what would help instead.
+- **Decoupling warnings name the exact pin and capacitor** (`{"place": {"near": "U3.1"}} on C4`) instead of a placeholder.
+- **Crowded boards fix themselves.** When an auto-sized board is too tight for a part's decoupling capacitor to reach its pin, `kipcb run` rebuilds it a step larger, with the same spacing, and carries on, instead of stopping for a spec edit. A 42-part ESP32-S3 robot controller that stopped at preflight in V2.16 now goes straight through.
+- **Boards that won't route on 2 layers try 4.** When layers are on auto and 2 layers leave connections unrouted, `kipcb run` rebuilds the board on 4 layers (inner ground and power planes), same size and spacing, routes it again and keeps it only if it routes better. The report says so, since 4-layer boards cost more. A layer count you set yourself is never changed.
+- **Snappier files step:** manufacturing files export in parallel and reuse the DRC report routing just wrote; JLCPCB stock and price lookups run a few at a time and reuse the part search results.
+- **No more false logic-level warnings** when a 3.3 V microcontroller drives a 5 V-supplied part's inputs (a motor driver on VM): that's one note to check the input threshold, and open-drain pins (whose level the pull-up sets) are left out. A warning still appears when the higher-voltage part drives the line.
+- **Bigger knowledge base:** 1,136 open-source projects from 425 repositories, with 1,017 routed boards behind the placement, sizing and design-rule statistics.
+- **You hear about new versions.** Once a day, in the background, Viaduct checks GitHub for a newer release and tells you at the start of a session, with the update command. It never delays the session and sends nothing (`VIADUCT_NO_UPDATE_CHECK=1` turns it off). The welcome message also shows how to turn on auto-update.
+- **Live routing progress:** while the autorouter runs, the progress bar shows how much is routed (`▶ Routing ▰▰▰▰▰▰▰▱▱▱ 75% routed, 17 left · attempt 1 · 0:03`), live in the status bar and in `kipcb progress`.
+- **61% fewer tokens per design.** In real Claude Code sessions designing the same ESP32-C3 board to manufacturing files, Claude now reads about 184k tokens instead of 466k, makes 5 tool calls instead of 13.5, and the session costs about 38% less. `/viaduct:design` runs the whole pipeline in one command, and Viaduct's output tells Claude what is blocking and what simply goes in the hand-off, so it no longer goes researching non-blocking warnings, re-checking automatic part numbers or polishing the layout after the preview. The measurements and the scripts that made them are in `benchmarks/`.
+- **Move a part inside a block:** `"place": {"U1": {"near": "J1"}}` on a block entry replaces that part's placement hint.
 
 ## V2.16 - 2026-11-22
 

@@ -1,0 +1,4 @@
+{
+ "ESP32-C3 sensor board (20 parts)": {"full": 13, "value": 5, "add": 9, "remove": 6, "move": 29},
+ "ESP32-S3 robot controller (42 parts)": {"full": 668, "value": 6, "add": 30, "remove": 30, "move": 230}
+}

@@ -83,6 +83,7 @@ def stage(pdir, name, stage_name, ok, seconds=None, note="", estimates=None):
             it["status"] = "done"
         if it["name"] in names:
             it["status"] = "done" if ok else "failed"
+            it.pop("live", None)
             if seconds is not None and it["name"] in TIME_KEY:
                 it["took"] = "%ds" % seconds if seconds < 90 else "%d min" % round(seconds / 60.0)
             if note and not ok:
@@ -105,6 +106,56 @@ def stage(pdir, name, stage_name, ok, seconds=None, note="", estimates=None):
     _save(pdir, state)
 
 
+_last_live = [0.0]
+
+
+def live(pdir, info, every=2.0):
+    """V3: live routing progress on the active item, for the status bar and `kipcb progress`.
+    info: {"routed": 0..1, "left": unrouted connections, "attempt": n, "secs": elapsed}.
+    Written at most every `every` seconds; never raises (it's a nicety)."""
+    now = time.time()
+    if now - _last_live[0] < every:
+        return
+    _last_live[0] = now
+    try:
+        state = load(pdir)
+        if not state:
+            return
+        for it in state["items"]:
+            if it["name"] == "Routing" and it["status"] in ("active", "todo"):
+                it["status"] = "active"
+                it["live"] = dict(info, at=now)
+                break
+        _save(pdir, state)
+    except Exception:
+        pass
+
+
+def _bar(frac, cells=10):
+    n = max(0, min(cells, int(round(frac * cells))))
+    return "▰" * n + "▱" * (cells - n)
+
+
+def _clock(secs):
+    secs = int(secs)
+    return "%d:%02d" % (secs // 60, secs % 60)
+
+
+def live_text(it):
+    """'▰▰▰▰▰▰▰▰▱▱ 92% routed, 3 left · attempt 2 · 1:20', or '' when there's no fresh live info."""
+    lv = it.get("live")
+    if it.get("status") != "active" or not lv or time.time() - lv.get("at", 0) > 60:
+        return ""
+    parts = ["%s %d%% routed" % (_bar(lv.get("routed", 0)), round(100 * lv.get("routed", 0)))]
+    if lv.get("left"):
+        parts[0] += ", %d left" % lv["left"]
+    if lv.get("attempt"):
+        parts.append("attempt %d" % lv["attempt"])
+    if lv.get("secs") is not None:
+        parts.append(_clock(lv["secs"]))
+    return " · ".join(parts)
+
+
 def finish(pdir):
     state = load(pdir)
     if state:
@@ -123,7 +174,7 @@ def render(state):
         if it["status"] == "done" and it.get("took"):
             extra = it["took"]
         elif it["status"] == "active":
-            extra = "in progress" + (", %s" % it["est"] if it.get("est") else "")
+            extra = live_text(it) or ("in progress" + (", %s" % it["est"] if it.get("est") else ""))
         elif it["status"] in ("todo",) and it.get("est"):
             extra = it["est"]
         if it.get("note") and it["status"] in ("todo", "active", "failed"):
@@ -150,7 +201,8 @@ def render_line(state):
         tail = "✘ %s%s" % (SHORT.get(it["name"], it["name"]), (": " + it["note"]) if it.get("note") else "")
     elif active:
         it = active[0]
-        tail = "▶ %s%s" % (SHORT.get(it["name"], it["name"]), (" " + it["est"]) if it.get("est") else "")
+        lt = live_text(it)
+        tail = "▶ %s%s" % (SHORT.get(it["name"], it["name"]), (" " + lt) if lt else (" " + it["est"]) if it.get("est") else "")
     else:
         tail = "✔ done"
     return "PCB · %s  %s %d/%d  %s" % (state.get("name", ""), bar, done, len(items), tail)

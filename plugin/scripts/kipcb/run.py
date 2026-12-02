@@ -67,6 +67,109 @@ def _drop(snap):
     shutil.rmtree(os.path.dirname(snap), ignore_errors=True)
 
 
+def _auto_fixes(pdir, d):
+    """V3: the placement fixes preflight suggests as spec hints ('{"place": {"near": "J1"}} on U3'),
+    as {ref: hint}, for parts the spec doesn't already place by hand (the user's hints win)."""
+    import re
+    items = (report._load(pdir, "preflight.json") or {}).get("items", [])
+    by_ref = {c.ref: c for c in d.components}
+    fixes = {}
+    for it in items:
+        if it.get("level") == "PASS" or not it.get("fix"):
+            continue
+        m = re.match(r'^\s*(\{.*\})\s+on\s+([A-Za-z]+[0-9]+)\b', it["fix"])
+        if not m:
+            continue
+        try:
+            hint = json.loads(m.group(1)).get("place")
+        except ValueError:
+            continue
+        c = by_ref.get(m.group(2))
+        if not isinstance(hint, dict) or c is None or c.d.get("place") or c.ref in fixes:
+            continue
+        fixes[c.ref] = hint
+    return fixes
+
+
+def _problems(pdir):
+    items = (report._load(pdir, "preflight.json") or {}).get("items", [])
+    return (sum(1 for i in items if i.get("level") == "FAIL"), sum(1 for i in items if i.get("level") == "WARN"))
+
+
+def _try_fixes(spec_path, out, pdir, d):
+    """Apply preflight's placement fixes, rebuild and re-check; keep the result only if it is
+    better (fewer failures, then fewer warnings). Saves a Claude round trip of editing the spec
+    and running again. Returns [(ref, hint)] applied, or []."""
+    from . import build as buildmod, preflight
+    fixes = _auto_fixes(pdir, d)
+    if not fixes:
+        return []
+    before = _problems(pdir)
+    snap = _snapshot(pdir)
+    by_ref = {c.ref: c for c in d.components}
+    old = {r: (by_ref[r].place, by_ref[r].d.get("place")) for r in fixes}
+    for r, hint in fixes.items():
+        by_ref[r].place = dict(hint)
+        by_ref[r].d["place"] = dict(hint)
+    ok = False
+    try:
+        if buildmod.build(spec_path, out, render=True, design=d) != 2:
+            b = report._load(pdir, "build.json") or {}
+            if not b.get("placement_failed"):
+                preflight.run(pdir, d.name, d, quiet=True)
+                after = _problems(pdir)
+                ok = after < before
+    except Exception:
+        ok = False
+    if ok:
+        _drop(snap)
+        paths.save_json(os.path.join(paths.reports(pdir), "autofix.json"),
+                        {"applied": [{"ref": r, "place": h} for r, h in fixes.items()]})
+        return sorted(fixes.items())
+    for r, (place, raw) in old.items():
+        by_ref[r].place = place
+        if raw is None:
+            by_ref[r].d.pop("place", None)
+        else:
+            by_ref[r].d["place"] = raw
+    _restore(snap, pdir)
+    return []
+
+
+def _try_grow(spec_path, out, pdir, d, steps=2, factor=1.08):
+    """V3: when preflight still fails on a crowded auto-sized board (a decoupling cap boxed out
+    of its pin), rebuild it a step larger, keeping the spacing, and keep the first size that
+    clears the failures. Returns (W, H) of the kept board, or None."""
+    from . import build as buildmod, preflight
+    b = report._load(pdir, "build.json") or {}
+    W0, H0 = b.get("width"), b.get("height")
+    if not (W0 and H0) or not _auto_sized(d):
+        return None
+    before = _problems(pdir)
+    if not before[0]:
+        return None
+    snap = _snapshot(pdir)
+    prev_wh = (d.board.get("width"), d.board.get("height"))
+    W, H = W0, H0
+    for _ in range(steps):
+        W, H = math.ceil(W * factor), math.ceil(H * factor)
+        d.board["width"], d.board["height"] = W, H
+        try:
+            if buildmod.build(spec_path, out, render=True, design=d) == 2:
+                continue
+            if (report._load(pdir, "build.json") or {}).get("placement_failed"):
+                continue
+            preflight.run(pdir, d.name, d, quiet=True)
+        except Exception:
+            continue
+        if not _problems(pdir)[0]:
+            _drop(snap)
+            return (W, H)
+    d.board["width"], d.board["height"] = prev_wh
+    _restore(snap, pdir)
+    return None
+
+
 def _auto_sized(d):
     b = d.raw.get("board", {}) if isinstance(d.raw.get("board"), dict) else {}
     return not (b.get("width") and b.get("height")) and b.get("auto_shrink", True)
@@ -97,6 +200,8 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
         return 1
     pdir = os.path.abspath(out) if out else os.path.join(d.dir, d.name)
     os.makedirs(pdir, exist_ok=True)
+    from . import edit as editmod
+    fp0 = editmod.fingerprint(d)          # before automatic fixes add hints the spec doesn't have
 
     digest = _spec_hash(spec_path)
     try:
@@ -113,7 +218,7 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             st = {}
         if st.get("hash") != digest or not os.path.exists(os.path.join(pdir, d.name + ".kicad_pcb")):
             ui.always("nothing to resume: the spec changed or no staged run exists; start with "
-                      "`kipcb run %s --until build`" % spec_path)
+                      "`kipcb run %s --until preflight`" % spec_path)
             return 1
         start = STAGES.index(st["stage"]) + 1
         timings.update(st.get("timings", {}))
@@ -156,8 +261,39 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
         for line in estimate.lines(d, fab=do_fab):
             ui.always(line)
 
+    # 1b. JLCPCB part numbers for parts that have none (cached; silent offline)
+    if start <= STAGES.index("build") and do_fab:
+        from . import autolcsc, learn
+        if learn.settings().get("fab_house", "JLCPCB") == "JLCPCB":
+            t = time.time()
+            picked, left = autolcsc.fill(d)
+            timings["parts"] = round(time.time() - t)
+            paths.save_json(os.path.join(paths.reports(pdir), "lcsc_auto.json"),
+                            {"picked": [{"ref": r, "lcsc": c, "part": s} for r, c, s in picked], "left": left})
+            if picked:
+                ui.always("parts  %d JLCPCB part number(s) picked (value + package matched)%s" % (
+                    len(picked), "; %d left for you: %s" % (len(left), ", ".join(left[:6])) if left else ""))
+
+    # 2a. edit: the spec changed since the last routed run, so keep what the change didn't touch
+    editing = None
+    if start == 0 and not force and last.get("hash") not in (None, digest):
+        try:
+            editing = editmod.start(spec_path, out, pdir, d)
+        except Exception as e:                 # never let an edit attempt break a run
+            ui.always("edit   couldn't reuse the last board (%s); rebuilding the whole board" % e)
+            editing = None
+        if editing:
+            timings["build"] = editing["seconds"]
+            ui.always("edit   " + editmod.summary(editing) + " (%ds)" % editing["seconds"])
+            mark("build", True)
+            mark("preflight", True)
+            if staged("preflight"):
+                return 0
+    if force:
+        editmod.forget(pdir)
+
     # 2. build: schematic + placed board
-    if start <= STAGES.index("build"):
+    if start <= STAGES.index("build") and not editing:
         from . import build as buildmod
         t = time.time()
         rc = buildmod.build(spec_path, out, render=True, design=d)
@@ -178,10 +314,21 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             return 0
 
     # 3. preflight: everything that would make routing fail, checked in seconds instead of minutes
-    if start <= STAGES.index("preflight"):
+    if start <= STAGES.index("preflight") and not editing:
         from . import preflight
         t = time.time()
-        fails = preflight.run(pdir, d.name, d)
+        fails = preflight.run(pdir, d.name, d, quiet=True)
+        applied = _try_fixes(spec_path, out, pdir, d)
+        if applied:
+            ui.always("fixes  applied %d placement fix(es) from the layout rules and rebuilt: %s" % (
+                len(applied), "; ".join("%s %s" % (r, json.dumps(h)) for r, h in applied)))
+            ui.always("       (to keep them for good, add these \"place\" hints to the spec)")
+        if _problems(pdir)[0]:
+            grown = _try_grow(spec_path, out, pdir, d)
+            if grown:
+                ui.always("fixes  the board was too crowded for every part to reach its pins; rebuilt at "
+                          "%d x %d mm (same spacing) and preflight passes" % grown)
+        fails = preflight.run(pdir, d.name, d)          # print what is left
         timings["preflight"] = round(time.time() - t)
         if fails:
             mark("preflight", False, "%d problem(s) to fix" % fails)
@@ -198,7 +345,8 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
     if start <= STAGES.index("route"):
         from . import route as routemod
         t = time.time()
-        rc = routemod.route(pdir, d.name, passes=passes, timeout=timeout)
+        rc = routemod.route(pdir, d.name, passes=passes, timeout=timeout, keep=(editing["reroute"] + editing.get("crowd", [])) if editing else None,
+                            accept=(editing or {}).get("unrouted_before", 0))
         timings["route"] = round(time.time() - t)
         rj = report._load(pdir, "route.json") or {}
         if rc in (2, 3) or not rj:
@@ -218,7 +366,7 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
         # routed again (the failure is in the experience log, so similar boards start larger)
         b = report._load(pdir, "build.json") or {}
         grown, auto, before = 0, _auto_sized(d), None
-        while rj.get("unconnected") and auto and grown < 2:
+        while rj.get("unconnected") and auto and grown < 2 and not editing:
             if before is not None and rj["unconnected"] >= before:
                 ui.always("route  a larger board didn't help (%d connection(s) left either way); stopping there"
                           % rj["unconnected"])
@@ -255,6 +403,50 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             b = report._load(pdir, "build.json") or {}
             drc = report._load(pdir, "drc.json") or {}
             errs = sum(1 for v in drc.get("violations", []) if v.get("severity") == "error")
+        # V3: an auto 2-layer choice that leaves connections unrouted gets one try on 4 layers, at
+        # the same size and spacing (inner GND and power planes free the outer layers for
+        # signals). Kept only if it routes better; a layer count set in the spec is never changed.
+        lc = getattr(d, "layer_choice", None) or {}
+        if rj.get("unconnected") and lc.get("auto") and int(d.board.get("layers", 2)) == 2 and not editing:
+            before = rj["unconnected"]
+            b = report._load(pdir, "build.json") or {}
+            ui.always("route  %d connection(s) left on 2 layers; trying 4 layers (inner ground and power "
+                      "planes), same board size" % before)
+            prev, prev_board = _snapshot(pdir), dict(d.board)
+            d.board["layers"] = 4
+            if b.get("width") and b.get("height"):
+                d.board["width"], d.board["height"] = b["width"], b["height"]
+            from . import build as buildmod, preflight
+            t = time.time()
+            ok = False
+            try:
+                if buildmod.build(spec_path, out, render=True, design=d) != 2 and not preflight.run(pdir, d.name, d, quiet=True):
+                    routemod.route(pdir, d.name, passes=passes, timeout=timeout)
+                    rj4 = report._load(pdir, "route.json") or {}
+                    ok = bool(rj4) and rj4.get("unconnected", 0) < before
+            except Exception:
+                ok = False
+            timings["route"] += round(time.time() - t)
+            if ok:
+                _drop(prev)
+                rj = report._load(pdir, "route.json") or {}
+                d.layer_choice = dict(lc, layers=4, reasons=list(lc.get("reasons", [])) +
+                                      ["2 layers left %d connection(s) unrouted; 4 layers routed %s" % (
+                                          before, "completely" if not rj.get("unconnected") else
+                                          "all but %d" % rj["unconnected"])])
+                ui.always("route  4 layers: %s (2 layers left %d)" % (
+                    "complete" if not rj.get("unconnected") else "%d unconnected" % rj["unconnected"], before))
+                paths.save_json(os.path.join(paths.reports(pdir), "layer_switch.json"),
+                                {"from": 2, "to": 4, "unrouted_before": before, "unrouted_after": rj.get("unconnected", 0)})
+            else:
+                _restore(prev, pdir)
+                d.board.clear()
+                d.board.update(prev_board)
+                rj = report._load(pdir, "route.json") or {}
+                ui.always("route  4 layers didn't route it better; keeping the 2-layer board")
+            drc = report._load(pdir, "drc.json") or {}
+            errs = sum(1 for v in drc.get("violations", []) if v.get("severity") == "error")
+        editmod.save(pdir, fp0)       # the next spec change can be an edit of this board
         left = rj.get("unconnected") or errs
         mark("route", not left, ("%d unrouted" % rj["unconnected"]) if rj.get("unconnected") else
              ("%d DRC error(s)" % errs if errs else ""))

@@ -231,6 +231,25 @@ def expand(raw):
             c.pop("part", None)
             comps.append(c)
 
+        # V3: "place": {"U1": {"near": "J1.A6"}} on a block entry replaces the placement hint of
+        # one of the block's own parts, named by the ref `kipcb check` printed (or its ref inside
+        # the block); refs inside the hint are the board's refs, used as written
+        overrides = inst.get("place") or {}
+        if not isinstance(overrides, dict):
+            raise BlockError('block %s (%s): "place" must map a part to its hint, e.g. {"U1": {"near": "J1"}}'
+                             % (name, use))
+        final = {v: v for v in mapping.values()}
+        final.update(mapping)
+        mine = {c["ref"]: c for c in comps if c["ref"] in mapping.values()}
+        for ref, hint in overrides.items():
+            if ref not in final or final[ref] not in mine:
+                raise BlockError("block %s (%s) has no part %s to place; its parts: %s" % (
+                    name, use, ref, " ".join(mapping[r] for r in mapping)))
+            if not isinstance(hint, dict):
+                raise BlockError("block %s (%s): the hint for %s must be an object like {\"near\": \"J1\"}"
+                                 % (name, use, ref))
+            mine[final[ref]]["place"] = dict(hint)
+
         for net, pins in body["nets"].items():
             pins = [remap(p) for p in _pins(pins)]
             if net.startswith("@"):

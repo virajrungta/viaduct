@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Cut a release (from plugin/): scripts/release.sh 1.1
+# Cut a release (from plugin/): scripts/release.sh 3.1 (a feature release) or
+# scripts/release.sh 3.0.1 (a patch: a minor fix, released on its own right away)
 #
 #  1. moves the "Unreleased" notes in CHANGELOG.md under "V1.1 - <date>"
 #  2. sets the version in .claude-plugin/plugin.json and scripts/kipcb/__init__.py
@@ -9,8 +10,8 @@
 set -euo pipefail
 
 VERSION="${1:-}"
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
-  echo "usage: scripts/release.sh <major.minor>   e.g. scripts/release.sh 1.1" >&2
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "usage: scripts/release.sh <major.minor[.patch]>   e.g. 3.1, or 3.0.1 for a minor fix" >&2
   exit 2
 fi
 TAG="v$VERSION"

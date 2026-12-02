@@ -329,13 +329,36 @@ def _launch(cmd, log_path, cwd):
     return proc
 
 
-def _collect(proc, timeout, log_path, ses):
-    """Wait for a router process; return its unrouted count (raises if it produced nothing)."""
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+PASS_RE = re.compile(r"pass #(\d+).*?\((\d+) unrouted\)")
+
+
+def _collect(proc, timeout, log_path, ses, tick=None):
+    """Wait for a router process; return its unrouted count (raises if it produced nothing).
+    tick(pass_no, unrouted): called about every second with Freerouting's latest pass (V3:
+    the live routing bar)."""
+    t0 = time.time()
+    pos = 0
+    while True:
+        try:
+            proc.wait(timeout=1.0)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if time.time() - t0 > timeout:
+            proc.kill()
+            proc.wait()
+            break
+        if tick:
+            try:
+                with open(log_path, errors="replace") as f:
+                    f.seek(pos)
+                    chunk = f.read()
+                    pos = f.tell()
+                hits = PASS_RE.findall(chunk)
+                if hits:
+                    tick(int(hits[-1][0]), int(hits[-1][1]))
+            except (OSError, ValueError):
+                pass
     proc._kipcb_log.close()
     with open(log_path, errors="replace") as f:
         text = f.read()
@@ -472,7 +495,11 @@ def heal_dangling(board, max_gap=1.5):
     return healed
 
 
-def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
+def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=None, accept=0):
+    """keep: the board carries routing from an edit (edit.py): a list of the nets the edit
+    touched (may be empty). The kept routing stays and only what is still unconnected is
+    routed (nothing at all when the edit left every net routed). accept: the edit counts as
+    finished with this many connections left (as many as the board had before the edit)."""
     pn = pcbnew()
     jar = find_jar()
     if not jar:
@@ -497,6 +524,8 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
               "rebuild with `kipcb build`, then route." % (
                   ", ".join(stray), "is" if len(stray) == 1 else "are", "its" if len(stray) == 1 else "their"))
         return 3
+    keep = None if keep is None or keep is False else list(keep if keep is not True else [])
+    kept_t, kept_v = ([], []) if keep is None else _kept_copper(board)
     _strip_routing(board)
     # inner planes (4+ layers) go back before routing: the router connects to them with vias
     from . import paths, stackup
@@ -511,6 +540,8 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
     if pv[0]:
         ui.say("planes: %d pad(s) connected to their plane with a via%s" % (
             pv[0], (", %d had no room (routed instead)" % pv[1]) if pv[1] else ""))
+    if kept_t or kept_v:          # the edit's kept routing goes back as ordinary copper
+        _add_copper(board, kept_t, kept_v)
     ns = board.GetDesignSettings().m_NetSettings
     power = ns.GetNetClassByName("Power") if ns.HasNetclass("Power") else None
     base_w = power.GetTrackWidth() if power is not None else None
@@ -539,6 +570,9 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
     # within seconds or wanders for minutes and still leaves connections. So: many short
     # attempts, stop at the first complete one, and lengthen the cap only if short ones fail.
     batch = parallel_attempts()
+    from . import progress
+    board.BuildConnectivity()
+    total0 = board.GetConnectivity().GetUnconnectedCount(True)     # what routing has to connect
     cap0 = int(os.environ.get("KIPCB_ATTEMPT_SECONDS", "20"))
     best = None
     attempts = []
@@ -547,6 +581,52 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
     n = 0
     done = False
     round_best = None
+    skipped = False
+    if keep is not None and total0 == 0:
+        ui.say("routing: the edit left every connection routed; nothing to route")
+        skipped = done = True
+    elif keep is not None and not keep:
+        # the edit touched no nets: what is left was left by the last run too; routing it
+        # again for a value change would only repeat that run
+        ui.say("routing: the edit touched no connections; %d left unrouted by the last run stay as they were"
+               % total0)
+        skipped = done = True
+    elif keep is not None:
+        # finish around the kept routing: it is in the router's input as existing wires, so
+        # the router only has to add the missing connections (seconds, not a whole board)
+        ui.say("routing: %d connection(s) to finish around the kept routing" % total0)
+        def finish(cap):
+            try:
+                _freeroute(pn, board, jar, dsn, ses, out, passes, cap)
+            except RuntimeError:
+                return False
+            _reset_to_fanout(board)
+            pn.ImportSpecctraSES(board, ses)
+            _dedupe_fanout(board)
+            heal_dangling(board)
+            board.BuildConnectivity()
+            return board.GetConnectivity().GetUnconnectedCount(True) <= accept
+
+        skipped = done = finish(min(cap0, timeout))
+        nets = set(keep)
+        nets.discard(_spec_pour_net(pdir, name, board) or _guess_ground(board) or "")
+        if not done and nets:
+            # second try: rip up the changed nets completely (not the ground pour net) and
+            # route them again around everything else that was kept
+            ui.say("routing: ripping up %s and finishing again" % ", ".join(sorted(nets)))
+            _reset_to_fanout(board)
+            _add_copper(board, [t for t in kept_t if t[3].GetNetname() not in nets],
+                        [v for v in kept_v if v[3].GetNetname() not in nets])
+            skipped = done = finish(min(cap0 + 10, timeout))
+        if not done and not keep:
+            # the edit touched no nets: what is left was left by the last run too, and routing
+            # the whole board again for a value change would only repeat that run
+            ui.say("routing: %d connection(s) were already unrouted before this edit; left as they were"
+                   % board.GetConnectivity().GetUnconnectedCount(True))
+            skipped = done = True
+        elif not done:
+            ui.always("route  finishing around the kept routing didn't connect everything; routing the "
+                      "whole board again (same placement)")
     while not done:
         if n and n % len(plan) == 0:          # a full round of strategies finished
             now = best[0][0] if best else None
@@ -578,8 +658,11 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
                 proc.wait()
                 proc._kipcb_log.close()
                 continue
+            def tick(pass_no, left, k=k):
+                progress.live(pdir, {"routed": 1 - left / float(max(total0, left, 1)), "left": left,
+                                     "attempt": k + 1, "secs": time.time() - t_route})
             try:
-                _collect(proc, cap + 20, log_i, ses_i)
+                _collect(proc, cap + 20, log_i, ses_i, tick=tick)
             except RuntimeError:
                 continue                      # killed before it wrote a result: try the next one
             set_power_width(plan[i][0])
@@ -603,17 +686,17 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
                 best = ((missing, bottom), ses_i, plan[i][0], arms[i])
             if missing == 0:
                 done = True
-    if best is None:
+    if best is None and not skipped:
         raise RuntimeError("no routing attempt produced a result (logs in %s)" % out)
 
-    if best[1] != kept or best[0][0] != 0:
+    if best is not None and (best[1] != kept or best[0][0] != 0):
         _reset_to_fanout(board)
         set_power_width(best[2])
         pn.ImportSpecctraSES(board, best[1])
         _dedupe_fanout(board)
     healed = heal_dangling(board)
     board.BuildConnectivity()
-    if board.GetConnectivity().GetUnconnectedCount(True):
+    if board.GetConnectivity().GetUnconnectedCount(True) and not skipped:
         # completion pass: the DSN export carries the existing tracks, so the
         # router keeps them and only has to finish the few missing connections
         ui.say("completion pass for %d missing connection(s)..." % board.GetConnectivity().GetUnconnectedCount(True))
@@ -631,12 +714,12 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
         ui.say("after completion: %d unconnected" % board.GetConnectivity().GetUnconnectedCount(True))
     set_power_width(base_w)   # tracks keep their routed width; the project keeps the intended class
     for f in glob.glob(os.path.join(out, "%s.attempt*" % name)):
-        if f != best[1]:
+        if best is None or f != best[1]:
             os.remove(f)
     ntracks = sum(1 for t in board.GetTracks() if t.GetClass() == "PCB_TRACK")
     nvias = sum(1 for t in board.GetTracks() if t.GetClass() == "PCB_VIA")
     ui.say("using best attempt: %d unconnected, %d track segments, %d vias%s" % (
-        best[0][0], ntracks, nvias, (", %d bridged" % healed) if healed else ""))
+        best[0][0] if best else 0, ntracks, nvias, (", %d bridged" % healed) if healed else ""))
 
     if pour:
         spec_pour = _spec_pour_net(pdir, name, board)
@@ -650,11 +733,13 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4):
     from . import noise
     ui.say()
     noise.run(pdir, name, board=board, quiet=True)
-    _record_final(pdir, name, board, features, best[3])
+    if best is not None:
+        _record_final(pdir, name, board, features, best[3])
     board.BuildConnectivity()
     _write_route_json(pdir, {
         "seconds": round(time.time() - t_route), "parallel": batch, "attempts": attempts,
-        "chosen": learn.arm_label(best[3]), "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
+        "chosen": learn.arm_label(best[3]) if best else "kept from the last run",
+        "edit": keep is not None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
         "tracks": ntracks, "vias": nvias, "bottom_mm": round(bottom_signal_length(board), 1),
         "drc_ok": rc == 0})
     for p in rendermod.render(pdir, name, "review"):
@@ -1004,6 +1089,42 @@ def plane_vias(board, planes, step=0.25, tries=4):
             if not done:
                 missed += 1
     return vias, missed
+
+
+def _kept_copper(board):
+    """The unlocked tracks and vias on the board (an edit's kept routing), in the form of the
+    fan-out lists so _reset_to_fanout puts them back as fixed wires."""
+    pn = pcbnew()
+    tracks, vias = [], []
+    for t in board.GetTracks():
+        if t.IsLocked():
+            continue
+        if t.GetClass() == "PCB_VIA":
+            p = t.GetPosition()
+            vias.append((pn.VECTOR2I(p.x, p.y), via_width(t), t.GetDrill(), t.GetNet()))
+        elif t.GetClass() == "PCB_TRACK":
+            a, b = t.GetStart(), t.GetEnd()
+            tracks.append((pn.VECTOR2I(a.x, a.y), pn.VECTOR2I(b.x, b.y), t.GetWidth(), t.GetNet(), t.GetLayer()))
+    return tracks, vias
+
+
+def _add_copper(board, tracks, vias):
+    pn = pcbnew()
+    for a, b, width, net, layer in tracks:
+        t = pn.PCB_TRACK(board)
+        t.SetStart(a); t.SetEnd(b); t.SetWidth(width); t.SetLayer(layer); t.SetNet(net)
+        board.Add(t)
+    for q, dia, drill, net in vias:
+        v = pn.PCB_VIA(board)
+        v.SetPosition(q); v.SetWidth(dia); v.SetDrill(drill); v.SetNet(net)
+        board.Add(v)
+
+
+def via_width(v):
+    try:
+        return v.GetWidth(pcbnew().F_Cu)      # KiCad 9: per-layer padstack
+    except TypeError:
+        return v.GetWidth()
 
 
 def _reset_to_fanout(board):

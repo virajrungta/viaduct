@@ -4,6 +4,7 @@ import csv
 import glob
 import os
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 from . import checks, kienv
 from . import ui
@@ -20,7 +21,7 @@ def _layers(pcb_path):
 def export(pdir, name, fab="jlcpcb", force=False):
     pcb = os.path.join(pdir, name + ".kicad_pcb")
     sch = os.path.join(pdir, name + ".kicad_sch")
-    viol, unconnected, parity = checks.drc_result(pdir, name)
+    viol, unconnected, parity = checks.drc_result(pdir, name, reuse=True)
     errs = [v for v in viol if v.get("severity") == "error"]
     if (errs or unconnected) and not force:
         ui.always("Refusing to export: DRC has %d error(s) and %d unconnected item(s). "
@@ -33,15 +34,30 @@ def export(pdir, name, fab="jlcpcb", force=False):
     for old in glob.glob(os.path.join(gdir, "*")):
         os.remove(old)
 
-    kienv.run_cli(["pcb", "export", "gerbers", "--layers", ",".join(_layers(pcb)),
-                   "--subtract-soldermask", "--use-drill-file-origin", "-o", gdir + os.sep, pcb])
-    kienv.run_cli(["pcb", "export", "drill", "--format", "excellon", "--excellon-units", "mm",
-                   "--drill-origin", "plot", "--generate-map", "--map-format", "gerberx2", "-o", gdir + os.sep, pcb])
-
-    # 3D model for enclosure design (Fusion 360, Onshape, FreeCAD, SolidWorks): board + parts
+    # V3: the exports are independent kicad-cli runs, so they run side by side
     step = os.path.join(fdir, "%s.step" % name)
-    kienv.run_cli(["pcb", "export", "step", "--subst-models", "--no-dnp", "--no-unspecified",
-                   "--drill-origin", "--force", "-o", step, pcb], check=False)
+    pos_raw = os.path.join(fdir, "%s-pos.csv" % name)
+    raw = os.path.join(fdir, ".bom_raw.csv")
+    jobs = [
+        (["pcb", "export", "gerbers", "--layers", ",".join(_layers(pcb)),
+          "--subtract-soldermask", "--use-drill-file-origin", "-o", gdir + os.sep, pcb], True),
+        (["pcb", "export", "drill", "--format", "excellon", "--excellon-units", "mm",
+          "--drill-origin", "plot", "--generate-map", "--map-format", "gerberx2", "-o", gdir + os.sep, pcb], True),
+        # 3D model for enclosure design (Fusion 360, Onshape, FreeCAD, SolidWorks): board + parts
+        (["pcb", "export", "step", "--subst-models", "--no-dnp", "--no-unspecified",
+          "--drill-origin", "--force", "-o", step, pcb], False),
+        (["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both",
+          "--exclude-dnp", "--use-drill-file-origin", "-o", pos_raw, pcb], True),
+    ]
+    if os.path.exists(sch):
+        jobs.append((["sch", "export", "bom", "--fields", "Value,Reference,Footprint,LCSC,MPN,${QUANTITY}",
+                      "--labels", "Comment,Designator,Footprint,LCSC Part #,MPN,Qty",
+                      "--group-by", "Value,Footprint,LCSC", "--ref-range-delimiter", "",
+                      "--exclude-dnp", "-o", raw, sch], True))
+    kienv.ensure_user_config()          # once, before the threads (it copies KiCad's tables on a fresh install)
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        for f in [ex.submit(kienv.run_cli, args, check=chk) for args, chk in jobs]:
+            f.result()                      # re-raise the first export that failed
 
     zpath = os.path.join(fdir, "%s-gerbers.zip" % name)
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
@@ -49,9 +65,6 @@ def export(pdir, name, fab="jlcpcb", force=False):
             z.write(os.path.join(gdir, f), f)
 
     # pick and place
-    pos_raw = os.path.join(fdir, "%s-pos.csv" % name)
-    kienv.run_cli(["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--side", "both",
-                   "--exclude-dnp", "--use-drill-file-origin", "-o", pos_raw, pcb])
     cpl = os.path.join(fdir, "%s-cpl.csv" % name)
     with open(pos_raw, newline="") as f:
         rows = list(csv.DictReader(f))
@@ -65,11 +78,6 @@ def export(pdir, name, fab="jlcpcb", force=False):
     # BOM
     bom = os.path.join(fdir, "%s-bom.csv" % name)
     if os.path.exists(sch):
-        raw = os.path.join(fdir, ".bom_raw.csv")
-        kienv.run_cli(["sch", "export", "bom", "--fields", "Value,Reference,Footprint,LCSC,MPN,${QUANTITY}",
-                       "--labels", "Comment,Designator,Footprint,LCSC Part #,MPN,Qty",
-                       "--group-by", "Value,Footprint,LCSC", "--ref-range-delimiter", "",
-                       "--exclude-dnp", "-o", raw, sch])
         with open(raw, newline="") as f:
             rows = list(csv.reader(f))
         os.remove(raw)

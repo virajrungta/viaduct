@@ -31,12 +31,13 @@ def _outdir(d, out):
     return pdir
 
 
-def build(spec_path, out=None, render=True, placement=None, design=None):
+def build(spec_path, out=None, render=True, placement=None, design=None, pinned=None):
+    """pinned {ref: (x, y, rot)}: parts kept where they are (board editing, edit.py)."""
     d = design if design is not None else _load(spec_path)
     if d is None:
         return 1
     pdir = _outdir(d, out)
-    for stale in ("route.json", "fab.json", "preflight.json", "noise.json"):   # they describe the old board
+    for stale in ("route.json", "fab.json", "preflight.json", "noise.json", "edit.json"):   # they describe the old board
         try:
             os.remove(os.path.join(paths.reports(pdir), stale))
         except OSError:
@@ -48,7 +49,7 @@ def build(spec_path, out=None, render=True, placement=None, design=None):
     sb = schgen.write(d, sch_path)
     ui.say("schematic: %s" % sch_path)
     # the board step rewrites the .kicad_pro, so it runs before ERC
-    info = pcbgen.build(d, sb, pcb_path, placement)
+    info = pcbgen.build(d, sb, pcb_path, placement, pinned=pinned)
     ui.say("board:     %s (%.1f x %.1f mm, %d layers)" % (pcb_path, info["width"], info["height"],
                                                        int(d.board.get("layers", 2))))
     _write_placement(pdir, info["placement"])

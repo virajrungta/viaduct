@@ -191,7 +191,8 @@ def _usb(B):
                 dm = B.part_gap(eref, mcu)
                 if dm is not None and dm < B.part_gap(eref, cref) - 1.0:
                     out.append(("USB-02", WARN, "%s sits closer to the MCU %s than to the connector %s; ESD "
-                                "protection belongs at the connector (TI SLVA680)" % (eref, mcu, cref), None))
+                                "protection belongs at the connector (TI SLVA680)" % (eref, mcu, cref),
+                                "{\"place\": {\"near\": \"%s\"}} on %s" % (cref, eref)))
         # series resistors at the MCU (USB-04)
         if mcu:
             for net in data:

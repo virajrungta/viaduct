@@ -1,0 +1,72 @@
+{
+ "V2.16": [
+  {
+   "label": "v216_a",
+   "calls": 15,
+   "tokens": 485966,
+   "output": 4799,
+   "cost": 0.3975814,
+   "secs": 111.358
+  },
+  {
+   "label": "v216_b",
+   "calls": 12,
+   "tokens": 446289,
+   "output": 4153,
+   "cost": 0.36833340000000003,
+   "secs": 63.306
+  }
+ ],
+ "V3 first pass": [
+  {
+   "label": "v3_a",
+   "calls": 12,
+   "tokens": 549959,
+   "output": 5006,
+   "cost": 0.4228970000000001,
+   "secs": 87.838
+  },
+  {
+   "label": "v3_b",
+   "calls": 6,
+   "tokens": 224633,
+   "output": 3337,
+   "cost": 0.2657542,
+   "secs": 68.912
+  },
+  {
+   "label": "v3_c",
+   "calls": 5,
+   "tokens": 221618,
+   "output": 3097,
+   "cost": 0.2550238,
+   "secs": 83.164
+  },
+  {
+   "label": "v3_d",
+   "calls": 12,
+   "tokens": 497670,
+   "output": 4779,
+   "cost": 0.39902299999999996,
+   "secs": 102.083
+  }
+ ],
+ "V3.0": [
+  {
+   "label": "v3_e",
+   "calls": 4,
+   "tokens": 182283,
+   "output": 2602,
+   "cost": 0.23258479999999998,
+   "secs": 68.741
+  },
+  {
+   "label": "v3_f",
+   "calls": 6,
+   "tokens": 185047,
+   "output": 2864,
+   "cost": 0.24804959999999998,
+   "secs": 49.204
+  }
+ ]
+}

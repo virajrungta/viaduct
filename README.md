@@ -162,7 +162,9 @@ Viaduct runs locally. It sends no personal data, files or credentials anywhere, 
 At the start of each session, a short script ([`session-start.sh`](plugin/scripts/session-start.sh)) saves your
 settings for kipcb, looks for KiCad and Java (without running KiCad), shows the welcome or update note, and,
 unless you turned the status bar option off, adds Viaduct's progress line to `~/.claude/settings.json` when you
-don't already have a status line. It never goes online.
+don't already have a status line. Once a day it checks GitHub for a newer Viaduct release, in the background
+(it only reads the `releases/latest` page and sends nothing; `VIADUCT_NO_UPDATE_CHECK=1` turns it off), and
+tells you when one is out.
 
 | What | macOS | Windows |
 |---|---|---|
@@ -197,6 +199,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.0](https://github.com/virajrungta/viaduct/releases/tag/v3.0) | 2026-12-02 | Viaduct 3: 61% fewer tokens per board, edits in seconds, and boards that fix themselves |
 | [V2.16](https://github.com/virajrungta/viaduct/releases/tag/v2.16) | 2026-11-22 | A note on how to support Viaduct |
 | [V2.15](https://github.com/virajrungta/viaduct/releases/tag/v2.15) | 2026-11-22 | The directory edition downloads its engine from the release page |
 | [V2.14](https://github.com/virajrungta/viaduct/releases/tag/v2.14) | 2026-11-11 | Plugin directory fix |

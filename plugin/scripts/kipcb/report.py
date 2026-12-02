@@ -67,7 +67,14 @@ def collect(pdir, name, timings=None):
     if fab and fab.get("missing_lcsc"):
         refs = [r for line in fab["missing_lcsc"] for r in line.split(",")]
         shown = ", ".join(refs[:6]) + (" and %d more" % (len(refs) - 6) if len(refs) > 6 else "")
-        attention.append("%d part(s) have no LCSC number (needed for JLCPCB assembly): %s" % (len(refs), shown))
+        attention.append("%d part(s) have no LCSC number (needed for JLCPCB assembly; tell the user, they pick or "
+                         "hand-solder them): %s" % (len(refs), shown))
+    sw = _load(pdir, "layer_switch.json")
+    if sw and build.get("layers") == sw.get("to"):
+        attention.insert(0, "switched to %d layers: 2 layers left %d connection(s) unrouted, %d layers %s; 4-layer boards "
+                            "cost more (see the cost line), so say if 2 layers with hand-finishing is preferred"
+                         % (sw["to"], sw["unrouted_before"], sw["to"],
+                            "routed everything" if not sw.get("unrouted_after") else "left %d" % sw["unrouted_after"]))
     for line in (fab or {}).get("stock_issues", []):
         attention.append("JLCPCB stock: %s (find another with `kipcb lcsc -s`)" % line)
 
@@ -114,6 +121,14 @@ def text(r, max_attention=8):
         lines.append("Power     " + p.replace("power: ", ""))
     if r["fab"]:
         lines.append("Fab       " + ", ".join(r["fab"]["files"]))
+    ed = _load(r["project_dir"], "edit.json")
+    if ed:
+        from .edit import summary
+        lines.append("Edit      " + summary(ed))
+    auto = _load(r["project_dir"], "lcsc_auto.json") or {}
+    if auto.get("picked"):
+        lines.append("Parts     %d JLCPCB number(s) picked automatically, exact value + package matches "
+                     "(reports/lcsc_auto.json; the user confirms them in JLCPCB's BOM preview when ordering)" % len(auto["picked"]))
     previews = [p for p in ("previews/review.png", "previews/schematic.png")
                 if os.path.exists(os.path.join(r["project_dir"], p))]
     if previews:

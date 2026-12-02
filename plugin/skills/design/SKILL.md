@@ -103,8 +103,8 @@ The user follows the design on a progress bar:
    e.g. **PCB progress** ■■■■■□□□□ 5/9 · ▶ Routing (~1 min), together
    with a few words on what just happened. Users can't see command output, so
    your message is how they see the progress. Don't put it in a code block.
-3. As soon as the spec exists, run `kipcb estimate hardware/<name>.json`; it
-   adds the times; tell the user the total and why any step is long.
+3. `kipcb run` prints the time estimate first (its `plan` line); tell the user
+   the total and why any step is long. No separate `kipcb estimate` call.
 
 Claude Code's status bar also shows the bar live when the user kept the
 plugin's "Show design progress in the status bar" option on (the default);
@@ -148,7 +148,9 @@ cover every field:
 Block ports join the spec net of the same name unless `connect` says
 otherwise; unused optional ports (spare IOs) become no-connects automatically,
 except bus ports (USB, SWD, reset) that join a same-named net when one exists.
-`"omit": ["R1"]` drops a part from a block (e.g. a terminator on a middle node).
+`"omit": ["R1"]` drops a part from a block (e.g. a terminator on a middle node);
+`"place": {"U1": {"near": "J1"}}` on a block entry replaces the placement hint of
+one of its parts (use the refs `kipcb check` printed).
 `kipcb check` prints the part numbers each block got (e.g. `esp32_c3_wroom02:
 U3 C4 …`), so later edits can refer to them. For your own parts: every pin must
 be on a net or in `no_connect`, put `current_ma` on loads, give decoupling caps
@@ -156,42 +158,64 @@ be on a net or in `no_connect`, put `current_ma` on loads, give decoupling caps
 
 ## 4. Run, look, fix
 
-Run the pipeline in stages so the progress bar (step 1c) moves as you go.
-Each stage ends with a `checkpoint:` line (what finished, what's next, how
-long) and a `progress:` line; relay both briefly in your own message:
+Run the whole pipeline in **one command**: `kipcb run hardware/<name>.json`.
+Every call you make re-reads the whole conversation, so one run instead of
+several stages saves the user a lot of usage. Relay its `checkpoint:` and last
+`progress:` lines briefly in your own message.
 
-| Stage | Command | Ticks |
-|---|---|---|
-| check + build | `kipcb run hardware/<name>.json --until build` | Components, Schematic, Placement |
-| preflight | `kipcb run hardware/<name>.json --resume --until preflight` | Preflight checks |
-| route | `kipcb run hardware/<name>.json --resume --until route` | Routing, DRC & noise checks |
-| files | `kipcb run hardware/<name>.json --resume` | Manufacturing files (prints the final report) |
+If its `plan` line says routing takes more than ~2 minutes, run it in the
+background and keep the Routing item in progress until it ends. `kipcb progress`
+shows routing live (`▶ Routing ▰▰▰▰▰▰▰▱▱▱ 75% routed, 17 left · attempt 1 · 0:41`);
+check it every 2–3 minutes, not more (each check costs usage), and relay
+the line. If the run fails (spec errors,
+preflight, unrouted connections), fix and run it again; an unchanged spec skips
+finished work. `--until build|preflight|route` and `--resume` still exist for
+debugging one stage.
 
-Run a stage estimated over ~2 minutes in the background and keep the item in
-progress until it ends. If a stage fails (spec errors, preflight, unrouted
-connections), leave its item open, fix, and rerun from that stage. After a
-spec edit, start again with `--until build`; an unchanged spec skips work.
-A single `kipcb run hardware/<name>.json` still does everything at once when
-no checklist is needed (e.g. a quick rerun).
+`kipcb run` already does two things for you, so don't redo them by hand:
+- **Placement fixes**: when preflight suggests a `place` hint for a part the
+  spec doesn't place itself, the run applies it, rebuilds and keeps the result
+  only if it is better (`fixes  applied ...`). Add those hints to the spec if
+  the user wants them kept for good.
+- **JLCPCB part numbers**: parts without `lcsc` get one when the value and
+  package match a JLCPCB part exactly (basic parts first; `parts  N picked`,
+  list in `reports/lcsc_auto.json`). The parts it lists as left go in the
+  hand-off; look them up (`kipcb lcsc -s "<value> <package>"`) only if the user asks.
 
 - **Spec errors**: fix them with Edit and rerun.
-- **Preflight failures**: apply the printed fix (spacing, place hints, board
-  size, rules) and rerun; it costs seconds, routing costs minutes. `layout`
-  warnings cite a rule (USB-02, SW-01, TH-03…) and its source; fix them with
-  the suggested hint when cheap, otherwise tell the user what the trade-off is.
-- **Read `previews/review.png`**: connectors on edges facing out, decoupling
-  caps at their pins, crystal by the MCU, regulator near power entry, antenna
-  at an edge, readable spacing. Fix with `place` hints or `board.spacing`.
+- **Preflight failures** (blocking only): apply the printed fix the run couldn't
+  (board size, rules, a `place` hint) and rerun. `layout` warnings cite a rule
+  (USB-02, SW-01, TH-03…) and its source; they go in the hand-off.
+- **Read `previews/review.png` once**: change the board only for real problems
+  (a part off the board, a connector facing inwards, an antenna buried in the
+  middle, a blocking check). Cosmetic tweaks (a header's rotation, a little more
+  room somewhere) go in the hand-off as suggestions, not another run. Never
+  tighten `board.spacing` to fix a warning.
 - **Report**: every *Blocking* item must be fixed; a noise FAIL is blocking.
-  Fix each *Check* item if cheap, otherwise explain it to the user. Silkscreen
-  warnings are cosmetic. `kipcb guide noise` lists the fixes.
+  *Check* items and non-blocking preflight warnings go into the hand-off as they
+  are: don't research or fix them unless the user asked for that (each extra
+  look-up and rerun costs the user usage). Silkscreen warnings are cosmetic.
+- **Part numbers**: don't verify the automatic picks or look up the ones left
+  over; list the leftovers in the hand-off and offer to find them.
 - Stop after about three iterations and explain what's left, rather than looping.
+
+## Changing a finished board
+
+Once a board has been routed, a spec change is an **edit**, not a redo: make
+the change with Edit and run the same `kipcb run` command. Unchanged parts stay
+where they are and keep their routing; only new or changed parts are placed and
+only their connections are routed. The `edit` line says what was kept. Values,
+part numbers and names re-route nothing (seconds). A new part, or a removed one,
+routes just its own nets. Changing `board`, `rules`, `net_classes` or `rails`
+rebuilds the whole board, so batch those changes together. Don't pass
+`--force` for an ordinary change: it throws the kept layout away.
 
 ## 5. Hand-off
 
 Relay the report briefly (≤12 lines): status, **project location**, board size
 and layers, checks, manufacturing files, then your assumptions and anything the
-user should confirm (current limits, part choices, missing LCSC numbers).
+user should confirm (current limits, part choices, part numbers that were
+picked automatically, missing LCSC numbers).
 Mention how to open it in KiCad (macOS: `open "<project>.kicad_pro"`; Windows:
 `start "" "<project>.kicad_pro"`, or double-click it) and `/viaduct:fab` to order.
 Be honest: autorouted boards work but aren't optimal; recommend a human review

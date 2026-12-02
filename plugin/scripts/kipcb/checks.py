@@ -72,8 +72,23 @@ def erc(pdir, name):
     return 1 if errs else 0
 
 
-def drc_result(pdir, name):
-    data = run_drc(pdir, name)
+def _fresh_drc(pdir, name):
+    """The saved DRC report when it is newer than the board and the schematic (V3: routing
+    has just run DRC, so the fab export doesn't run it again), else None."""
+    rpt = os.path.join(_out_dir(pdir), "drc.json")
+    try:
+        t = os.path.getmtime(rpt)
+        srcs = [os.path.join(pdir, name + ext) for ext in (".kicad_pcb", ".kicad_sch")]
+        if all(t >= os.path.getmtime(p) for p in srcs if os.path.exists(p)):
+            with open(rpt) as f:
+                return json.load(f)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def drc_result(pdir, name, reuse=False):
+    data = (_fresh_drc(pdir, name) if reuse else None) or run_drc(pdir, name)
     viol = data.get("violations", [])
     unconnected = data.get("unconnected_items", [])
     parity = data.get("schematic_parity", [])

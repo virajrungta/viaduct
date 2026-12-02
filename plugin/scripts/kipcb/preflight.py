@@ -20,6 +20,7 @@ Results are saved to reports/preflight.json and learned from (kipcb learn).
 """
 
 import json
+import re
 import os
 
 from . import paths, ui
@@ -197,15 +198,22 @@ def check(pdir, name, design, board=None):
     nrep = noise.check(pdir, name, board)
     for it in nrep.items:
         if it["check"] in ("decoupling", "crystal", "switcher loop") and it["level"] != PASS:
-            res.add("placement", it["level"], it["message"],
-                    "put it next to the pin: {\"place\": {\"near\": \"U1.<pin>\"}}, or spacing \"compact\"")
+            # a concrete hint when the message names the pin and the part ("U3.1 (3V3, ...):
+            # decoupling cap C4 is ..."), so it can be applied as is (kipcb run does)
+            m = re.match(r"^([A-Za-z]+[0-9]+)\.([A-Za-z0-9]+)\b.*?\b(?:cap|capacitor|crystal|inductor)\s+([A-Za-z]+[0-9]+)\b",
+                         it["message"])
+            fix = ('{"place": {"near": "%s.%s"}} on %s' % m.groups() if m else
+                   "put it next to its pin with a \"near\" hint on the part, e.g. {\"place\": {\"near\": \"U1.3\"}}")
+            res.add("placement", it["level"], it["message"], _dedupe_fix(fix, {c.ref: c for c in design.components}))
     if not any(i["check"] == "placement" for i in res.items):
         res.add("placement", PASS, "no overlaps; decoupling and crystal parts close to their pins")
 
     # ---- layout rules from application notes (USB ESD, crystals, buck loops, sensors, RF...)
     from . import layout
     findings = layout.check(design, board)
+    by_ref = {c.ref: c for c in design.components}
     for rule, level, msg, fix in findings:
+        fix = _dedupe_fix(fix, by_ref)
         res.add("layout", level, "[%s] %s" % (rule, msg), fix)
     if not findings:
         res.add("layout", PASS, "USB, crystal, regulator, sensor and RF placement rules all met")
@@ -380,6 +388,30 @@ def _courtyard_overlaps(pdir):
             refs = [i["description"].split(" ")[1] for i in v.get("items", []) if i["description"].startswith("Footprint ")]
             out.append("/".join(refs) or "?")
     return out
+
+
+def _dedupe_fix(fix, by_ref):
+    """A suggested hint the part already has (same keys; a "near" to the same part counts, pin
+    named or numbered) moves nothing: say what would help instead, so nobody re-runs it."""
+    m = re.match(r'^\s*(\{.*\})\s+on\s+([A-Za-z]+[0-9]+)\b', fix or "")
+    if not m:
+        return fix
+    try:
+        want = json.loads(m.group(1)).get("place")
+    except ValueError:
+        return fix
+    c = by_ref.get(m.group(2))
+    have = (c.d.get("place") or {}) if c is not None else {}
+    if not isinstance(want, dict) or not want:
+        return fix
+    def same(k, v):
+        if k == "near" and isinstance(v, str) and isinstance(have.get(k), str):
+            return v.split(".")[0] == have[k].split(".")[0]
+        return have.get(k) == v
+    if all(same(k, v) for k, v in want.items()):
+        return ("none needed now: %s already has %s and the board is as tight as its spacing allows; "
+                "mention it in the hand-off (a larger board would give it room)" % (m.group(2), json.dumps({"place": have})))
+    return fix
 
 
 def run(pdir, name, design, board=None, quiet=False):
