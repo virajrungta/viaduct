@@ -30,13 +30,19 @@ it by that full path. Before the first kipcb command in a session:
 2. If it isn't, tell the user Viaduct needs its engine: release V{v} of the
    open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
    `~/.viaduct/engine/{v}`. Ask with AskUserQuestion before downloading. If they
-   agree, run these three commands:
+   agree, run these commands. The download is pinned to release V{v} and to its
+   SHA-256 checksum, and it's unpacked only if the checksum matches:
 
    ```bash
    mkdir -p "$HOME/.viaduct/engine/{v}"
    curl -fsSL -o "$HOME/.viaduct/engine/v{v}.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v{v}/viaduct-engine-v{v}.tar.gz
-   tar -xzf "$HOME/.viaduct/engine/v{v}.tar.gz" -C "$HOME/.viaduct/engine/{v}" --strip-components=1
+   test "$( (sha256sum "$HOME/.viaduct/engine/v{v}.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v{v}.tar.gz") | cut -d' ' -f1)" = "{sha}" && tar -xzf "$HOME/.viaduct/engine/v{v}.tar.gz" -C "$HOME/.viaduct/engine/{v}" --strip-components=1 && echo verified
    ```
+
+   If the last command doesn't print `verified`, the checksum didn't match: delete
+   `~/.viaduct/engine/v{v}.tar.gz` and the empty `~/.viaduct/engine/{v}` folder, don't
+   run anything from the download, and tell the user to reinstall Viaduct from its
+   GitHub page.
 
    Then run `kipcb doctor` and tell the user plainly what's missing, if anything
    (KiCad 9 and Java 21+; `kipcb doctor` prints the install commands). If they
@@ -60,8 +66,24 @@ def _sub(text, old, new, where):
     return text.replace(old, new)
 
 
+SHA = {"value": None}
+
+
+def engine_sha(v, required):
+    """The engine archive's SHA-256 from ../engine.sha256 (written by scripts/release.sh)."""
+    try:
+        sha, name = open(os.path.join(REPO, "engine.sha256")).read().split()
+    except (OSError, ValueError):
+        sha = name = None
+    if name == "viaduct-engine-v%s.tar.gz" % v:
+        return sha
+    if required:
+        sys.exit("build_lite: engine.sha256 doesn't match V%s; scripts/release.sh writes it" % v)
+    return "0" * 64
+
+
 def _engine(v, save):
-    return ENGINE.format(v=v) + (SAVE.format(v=v) if save else "")
+    return ENGINE.format(v=v, sha=SHA["value"]) + (SAVE.format(v=v) if save else "")
 
 
 def skill(name, text, v):
@@ -122,6 +144,7 @@ and the [privacy section](../README.md#privacy-and-what-runs-on-your-computer) f
 def build(out, version=None):
     manifest = json.load(open(os.path.join(PLUGIN, ".claude-plugin", "plugin.json")))
     v = version or manifest["version"]
+    SHA["value"] = engine_sha(v, required=version is None)
     if os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(os.path.join(out, ".claude-plugin"))

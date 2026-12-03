@@ -50,6 +50,8 @@ class Part(object):
         self.margin = margin
         self.spread = 0.0                # extra room on a roomy board, only between spread parts
         self.bonus = 0.0                 # part of margin kept for this part's own helpers
+        self.learned = 0.0               # part of margin learned from earlier unrouted boards
+        self.supply_pin = False          # its "near" pin is a chip's supply pin (power in/out)
         self.squeezed = False
         self.rects = rects or [courtyard]
         self.court = courtyard           # (x0,y0,x1,y1) rel. to origin, rot 0
@@ -117,8 +119,14 @@ class Placer(object):
 
     # ---------------------------------------------------------- geometry
     def _pair_gap(self, p, q):
-        if _near_ref(p) == q.ref or _near_ref(q) == p.ref or p.squeezed or q.squeezed:
+        if p.squeezed or q.squeezed:
             return 2 * min(p.margin, q.margin)
+        if _near_ref(p) == q.ref or _near_ref(q) == p.ref:
+            # a helper at its chip's pin: the learned extra room (learn.extra_margin, given to
+            # footprints that sat at unrouted connections, which every 0402/0603 cap soon
+            # does) counts once for the pair, not doubled into the gap. Doubled, an RP2040's
+            # DVDD cap had to keep 2.6 mm off the QFN and ended 9.9 mm from its pin.
+            return 2 * min(p.margin - p.learned, q.margin - q.learned) + max(p.learned, q.learned)
         # spreading parts out to use a roomy board must not push apart the helpers of one
         # chip (its decoupling ring): on a larger board the cap for a pin next to another
         # cap's pin lost its slot and ended up 7 mm away. They keep their normal spacing.
@@ -128,6 +136,8 @@ class Placer(object):
         # another part's helper: that one sits at its own target, not in this part's pin area
         mp = p.margin - (p.bonus if q.near_ref else 0.0)
         mq = q.margin - (q.bonus if p.near_ref else 0.0)
+        if siblings:     # side by side at one chip's pins: learned room once per pair, as above
+            return mp + mq - min(p.learned, q.learned) + extra
         return mp + mq + extra
 
     def _blockers(self, part):
@@ -444,7 +454,12 @@ class Placer(object):
                 # pull-ups and other helpers compete for the same corner
                 # main-rail decoupling first (2), then caps on small local rails (1): an
                 # ESP32's EN delay cap (pin 2) must not take the slot of its 3V3 cap (pin 1)
-                decoupling = (2 if self.net_sizes.get(tgt[2], 0) > BIG_NET else 1) if self._decoupling(p, tgt) else 0
+                # A cap at a supply pin of a small local rail (the RP2040's DVDD core pins) counts
+                # as main-rail: ranked below, the 3V3 caps of the neighbouring pins took both
+                # its slots and left it 6-10 mm out.
+                decoupling = 0
+                if self._decoupling(p, tgt):
+                    decoupling = 2 if self.net_sizes.get(tgt[2], 0) > BIG_NET or p.supply_pin else 1
                 # a switching regulator's inductor goes before its helpers: the SW node must be short
                 inductor = 1 if tgt and p.ref[:1] == "L" and p.ref[1:2].isdigit() else 0
                 return (-blocked, inductor, decoupling, near_ready, links, p.npads)

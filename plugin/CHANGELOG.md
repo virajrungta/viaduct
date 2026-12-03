@@ -11,6 +11,12 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.0.1 - 2026-12-03
+
+- **The Claude-directory edition verifies the engine it downloads.** The engine archive is now built by the release script, its SHA-256 is pinned in the directory edition's install steps, and the archive is unpacked only if the checksum matches, so what runs is exactly what was reviewed.
+- **CI runs again.** GitHub's newest Ubuntu runner dropped Python 3.9 (the Python bundled with KiCad 9), so CI is pinned to Ubuntu 24.04.
+- **RP2040 boards route again.** Any spec using the `rp2040_minimal` block stopped at preflight with its DVDD capacitor 9.9 mm from pin 23. Once Viaduct had learned to give 0402/0603 capacitors extra room (they often sit next to unrouted connections), that room was counted twice between a capacitor and its chip and between neighbouring capacitors, and the space kept around the chip for its capacitors didn't grow to match. Capacitors on a chip's own supply pins (like the RP2040's 1.1 V core) also lost their spots to the 3.3 V capacitors next to them. Now every RP2040 supply pin gets a capacitor within 4.5 mm, and a 60 x 44 mm RP2040 logger routes completely on 2 layers. Spacing between all other parts is unchanged.
+
 ## V3.0 - 2026-12-02
 
 **Viaduct 3: 61% fewer tokens per board, edits in seconds, and boards that fix themselves**

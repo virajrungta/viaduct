@@ -6,7 +6,8 @@
 #  2. sets the version in .claude-plugin/plugin.json and scripts/kipcb/__init__.py
 #  3. rebuilds ../lite (the Claude-directory edition) and runs the tests
 #     (and `claude plugin validate` if the CLI is installed)
-#  4. commits "V1.1", tags v1.1, and pushes; GitHub Actions then publishes the release
+#  4. builds the engine archive the directory edition downloads, and pins its SHA-256 in lite/
+#  5. commits "V1.1", tags v1.1, pushes, and publishes the release with that exact archive
 set -euo pipefail
 
 VERSION="${1:-}"
@@ -66,7 +67,14 @@ if [[ -f data/knowledge.json ]]; then
   PYTHONPATH=scripts python3 -m kipcb.knowledge shard data/knowledge.json data/knowledge
 fi
 
-# the code-free edition listed in Claude's plugin directory (../lite), pinned to this version
+# the engine archive the directory edition downloads: built here, before the commit, so
+# lite/ can pin its SHA-256; this exact file is uploaded to the release below
+mkdir -p ../dist
+ENGINE="../dist/viaduct-engine-$TAG.tar.gz"
+SHA="$(python3 tools/engine_tarball.py "$VERSION" "$ENGINE")"
+echo "$SHA  viaduct-engine-$TAG.tar.gz" > ../engine.sha256
+
+# the code-free edition listed in Claude's plugin directory (../lite), pinned to this version and checksum
 python3 tools/build_lite.py
 
 PYTHONPATH=scripts python3 -m unittest discover -s tests
@@ -87,4 +95,14 @@ git commit -q -m "V$VERSION" -m "$NOTES"
 git tag -a "$TAG" -m "V$VERSION" -m "$NOTES"
 git push -q origin main
 git push -q origin "$TAG"
-echo "released V$VERSION ($TAG). GitHub Actions will publish the release page."
+
+# the release page, with the engine archive whose checksum lite/ pins
+gh release create "$TAG" "$ENGINE" --title "V$VERSION" --notes "$NOTES" --verify-tag
+tmp="$(mktemp -d)"
+gh release download "$TAG" -p "viaduct-engine-$TAG.tar.gz" -D "$tmp"
+GOT="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$tmp/viaduct-engine-$TAG.tar.gz")"
+rm -rf "$tmp"
+if [[ "$GOT" != "$SHA" ]]; then
+  echo "the uploaded engine archive's checksum ($GOT) doesn't match lite/ ($SHA)" >&2; exit 1
+fi
+echo "released V$VERSION ($TAG); engine archive verified ($SHA)."

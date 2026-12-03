@@ -10,20 +10,26 @@ argument-hint: "[project dir or .kicad_pro]"
 
 This plugin drives `kipcb`, Viaduct's open-source KiCad engine (MIT,
 https://github.com/virajrungta/viaduct), which runs on the user's computer.
-Below, `kipcb` means `"$HOME/.viaduct/engine/3.0/plugin/bin/kipcb"`; always call
+Below, `kipcb` means `"$HOME/.viaduct/engine/3.0.1/plugin/bin/kipcb"`; always call
 it by that full path. Before the first kipcb command in a session:
 
-1. Check it's there: `test -x "$HOME/.viaduct/engine/3.0/plugin/bin/kipcb" && echo installed`
-2. If it isn't, tell the user Viaduct needs its engine: release V3.0 of the
+1. Check it's there: `test -x "$HOME/.viaduct/engine/3.0.1/plugin/bin/kipcb" && echo installed`
+2. If it isn't, tell the user Viaduct needs its engine: release V3.0.1 of the
    open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
-   `~/.viaduct/engine/3.0`. Ask with AskUserQuestion before downloading. If they
-   agree, run these three commands:
+   `~/.viaduct/engine/3.0.1`. Ask with AskUserQuestion before downloading. If they
+   agree, run these commands. The download is pinned to release V3.0.1 and to its
+   SHA-256 checksum, and it's unpacked only if the checksum matches:
 
    ```bash
-   mkdir -p "$HOME/.viaduct/engine/3.0"
-   curl -fsSL -o "$HOME/.viaduct/engine/v3.0.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.0/viaduct-engine-v3.0.tar.gz
-   tar -xzf "$HOME/.viaduct/engine/v3.0.tar.gz" -C "$HOME/.viaduct/engine/3.0" --strip-components=1
+   mkdir -p "$HOME/.viaduct/engine/3.0.1"
+   curl -fsSL -o "$HOME/.viaduct/engine/v3.0.1.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.0.1/viaduct-engine-v3.0.1.tar.gz
+   test "$( (sha256sum "$HOME/.viaduct/engine/v3.0.1.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.0.1.tar.gz") | cut -d' ' -f1)" = "c96e7220baa36f80943152eb7df2f481bf2410719a2df2f055c6b46f28f66426" && tar -xzf "$HOME/.viaduct/engine/v3.0.1.tar.gz" -C "$HOME/.viaduct/engine/3.0.1" --strip-components=1 && echo verified
    ```
+
+   If the last command doesn't print `verified`, the checksum didn't match: delete
+   `~/.viaduct/engine/v3.0.1.tar.gz` and the empty `~/.viaduct/engine/3.0.1` folder, don't
+   run anything from the download, and tell the user to reinstall Viaduct from its
+   GitHub page.
 
    Then run `kipcb doctor` and tell the user plainly what's missing, if anything
    (KiCad 9 and Java 21+; `kipcb doctor` prints the install commands). If they

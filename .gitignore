@@ -13,3 +13,6 @@ hardware/
 
 # the knowledge base ships split up as plugin/data/knowledge/ (plugin/scripts/release.sh builds it from this file)
 plugin/data/knowledge.json
+
+# the engine archive scripts/release.sh builds and uploads
+dist/

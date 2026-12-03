@@ -122,8 +122,12 @@ def part_margin(design, comp):
     if is_ic and npads >= 16:
         pitch = comp.fp.pitch() or 9.0
         escape = 0.8 if pitch <= 0.42 else 0.5 if pitch <= 0.52 else 0.0   # room to fan tracks out
+    return base + (ic_extra if is_ic else 0.0) + escape + learned_margin(comp)
+
+
+def learned_margin(comp):
     from . import learn   # footprints that caused unrouted connections before get more room
-    return base + (ic_extra if is_ic else 0.0) + escape + learn.extra_margin(comp.footprint_id)
+    return learn.extra_margin(comp.footprint_id)
 
 
 FILL_TARGET = 0.45     # share of the usable board the parts (with their spacing) should cover
@@ -227,6 +231,13 @@ def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, 
     net_sizes = {n: len(p) for n, p in design.nets.items()}
     deps = _dependents(design)
     auto = _auto_hints(design)
+    learned = {c.ref: learned_margin(c) for c in design.components}
+    helper_learned = {}       # the largest learned extra room among the parts near each part
+    for c in design.components:
+        near = (c.place or {}).get("near") if isinstance(c.place, dict) else None
+        if near:
+            ref = near.split(".", 1)[0]
+            helper_learned[ref] = max(helper_learned.get(ref, 0.0), learned[c.ref])
     for c in design.components:
         pads = [(p["number"], p["x"], p["y"], design.pin_net.get((c.ref, p["number"])))
                 for p in c.fp.pads]
@@ -236,7 +247,13 @@ def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, 
         # gap to it is 2x their own small margin (place.Placer._pair_gap).
         # (not for 2-pad passives: a decoupling cap with its bulk cap "near" it must still
         # squeeze into the slot at its IC's pin)
-        bonus = min(1.6, 0.6 * deps.get(c.ref, 0)) if len(c.fp.pads) > 2 else 0.0
+        # The kept room is sized for helpers at normal spacing; when their footprints carry
+        # learned extra room it grows by that twice (once at the pin, once toward the
+        # neighbour), or the slot shrinks away: an RP2040 between its SWD header and its
+        # learned-roomier 0402 caps left the DVDD cap 9.9 mm from its pin.
+        bonus = 0.0
+        if len(c.fp.pads) > 2 and deps.get(c.ref):
+            bonus = min(1.6, 0.6 * deps[c.ref]) + 2 * helper_learned.get(c.ref, 0.0)
         margin = part_margin(design, c) + bonus
         hint = _resolve_near(design, c.place)
         if c.ref in auto:
@@ -249,6 +266,10 @@ def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, 
         parts.append(place.Part(c.ref, c.fp.courtyard, pads, hint,
                                 len(c.fp.pads), margin, c.fp.court_rects))
         parts[-1].bonus = bonus
+        parts[-1].learned = learned[c.ref]
+        near = (hint or {}).get("near") or ""
+        if "." in near:
+            parts[-1].supply_pin = design.pin_type(tuple(near.split(".", 1))) in ("power_in", "power_out")
     obstacles = []
     for (x, y), r in holes:
         obstacles.append((x - r, y - r, x + r, y + r))
