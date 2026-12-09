@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viaduct board</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0c0f; color: #e8e8e6;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 12px 16px; flex-wrap: wrap; justify-content: center; }
+  .bar button, .bar select { background: #1b1f24; color: #e8e8e6; border: 1px solid #2c323a; border-radius: 8px;
+    padding: 8px 14px; font: inherit; cursor: pointer; }
+  .bar button:hover, .bar select:hover { background: #242a31; }
+  .bar button.primary { background: #2a78d6; border-color: #2a78d6; color: #fff; }
+  .bar button.primary:hover { background: #3b87e0; }
+  .bar button:disabled { opacity: .5; cursor: default; }
+  .note { color: #8b9096; font-size: 12.5px; }
+  .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 16px 16px; }
+  canvas { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <select id="fmt" title="Clip shape">
+    <option value="vertical">9:16 (Reels, TikTok, Shorts)</option>
+    <option value="square">1:1 (feed post)</option>
+    <option value="wide">16:9 (YouTube, X)</option>
+  </select>
+  <button id="replay">Replay</button>
+  <button id="rec" class="primary">Record clip</button>
+  <button id="img">Save image</button>
+  <span class="note" id="note">Nothing leaves your computer.</span>
+</div>
+<div class="stage"><canvas id="c"></canvas></div>
+<script>
+"use strict";
+const B = /*BOARD_DATA*/null;
+let FORMAT = /*FORMAT*/"vertical";
+const T = 12;                       // seconds in one clip
+const SIZES = { vertical: [1080, 1920], square: [1080, 1080], wide: [1920, 1080] };
+const POWER = ["#ff4b1f", "#ffb21e", "#ffd84a", "#ff7a3d"];
+const SIGNAL = ["#36d6ff", "#8a7bff", "#2bffb4", "#ff4fd0", "#5dff6a"];
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+const BT = 1.6;                     // board thickness, mm
+
+// ---------- the story: which nets light up when ----------
+const steps = [];
+(function plan() {
+  const power = B.nets.filter(n => n.g === "power"), signal = B.nets.filter(n => n.g === "signal");
+  // power rails one step each (more than four: the last step takes the rest of them)
+  const pw = power.length > 4 ? power.slice(0, 3).map(n => [n]).concat([power.slice(3)]) : power.map(n => [n]);
+  pw.forEach((nets, i) => steps.push({ nets, color: POWER[i % POWER.length],
+    label: nets.length > 2 ? nets.slice(0, 2).map(n => n.n).join(", ") + " +" + (nets.length - 2) : nets.map(n => n.n).join(", ") }));
+  // signals by what they do (USB data, flash, sensors...): the four busiest families get a
+  // step each, everything else lights up together in a last one
+  const fam = new Map();
+  for (const n of signal) { const k = n.f || "Signals"; if (!fam.has(k)) fam.set(k, []); fam.get(k).push(n); }
+  const named = [...fam].filter(([k]) => k !== "Signals")
+    .sort((a, b) => b[1].reduce((s, n) => s + n.len, 0) - a[1].reduce((s, n) => s + n.len, 0));
+  const top = named.slice(0, 4), restNets = named.slice(4).flatMap(([, v]) => v).concat(fam.get("Signals") || []);
+  top.forEach(([k, nets], i) => steps.push({ nets, color: SIGNAL[i % SIGNAL.length], label: k }));
+  if (restNets.length) steps.push({ nets: restNets, color: SIGNAL[top.length % SIGNAL.length],
+    label: top.length ? "Everything else" : "Signals" });
+  const span = 8.2 / Math.max(steps.length, 1);
+  steps.forEach((s, i) => {
+    s.start = i === 0 ? -0.35 : 0.25 + i * span;          // frame 1 already has power flowing in
+    const far = Math.max(1, ...s.nets.flatMap(n => n.t.map(t => t.d + Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1]))));
+    s.speed = far / 0.9;                                  // each step's copper fills in 0.9 s
+    for (const n of s.nets) for (const t of n.t) t.len = Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1]);
+  });
+})();
+const FINALE = 9.2;
+
+// ---------- camera ----------
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
+const span = Math.max(B.w, B.h);
+let cam = null, F = 1, CX = 0, CY = 0, layout = null;
+// a wide board in a tall clip is seen along its length (and a tall board in a wide clip
+// across it), so it fills the frame instead of a thin strip in the middle
+function baseYaw() {
+  if (FORMAT === "vertical" && B.w > 1.15 * B.h) return -90;
+  if (FORMAT === "wide" && B.h > 1.15 * B.w) return -90;
+  return 0;
+}
+function camera(t) {
+  const k = ease(t / T);
+  const yaw = (baseYaw() - 20 + 32 * k) * Math.PI / 180, pitch = (57 - 9 * k) * Math.PI / 180;
+  const D = span * (2.05 - 0.2 * k);
+  const c = [D * Math.sin(yaw) * Math.cos(pitch), D * Math.sin(pitch), D * Math.cos(yaw) * Math.cos(pitch)];
+  const f = norm([-c[0], -c[1], -c[2]]);
+  const r = norm(cross(f, [0, 1, 0]));
+  const u = cross(r, f);
+  return { c, f, r, u };
+}
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; }
+// board mm (x right, y down) and height above the top surface -> screen
+function P(x, y, hgt) {
+  const X = x - B.w / 2, Y = hgt || 0, Z = y - B.h / 2;
+  const v = [X - cam.c[0], Y - cam.c[1], Z - cam.c[2]];
+  const z = v[0] * cam.f[0] + v[1] * cam.f[1] + v[2] * cam.f[2];
+  return [CX + F * (v[0] * cam.r[0] + v[1] * cam.r[1] + v[2] * cam.r[2]) / z,
+          CY - F * (v[0] * cam.u[0] + v[1] * cam.u[1] + v[2] * cam.u[2]) / z, z];
+}
+function fit() {
+  const [W, H] = SIZES[FORMAT];
+  layout = FORMAT === "vertical" ? { top: 380, bottom: 1500, side: 70, title: 150, sub: 222, chip: 1610, foot: 1800, tsize: 66 }
+         : FORMAT === "square" ? { top: 190, bottom: 900, side: 90, title: 86, sub: 140, chip: 960, foot: 1040, tsize: 50 }
+         : { top: 170, bottom: 930, side: 300, title: 82, sub: 132, chip: 985, foot: 1050, tsize: 52 };
+  cv.width = W; cv.height = H;
+  // the largest scale at which every pose of the clip fits the board area
+  let bw = 0, bh = 0;
+  for (let i = 0; i <= 8; i++) {
+    cam = camera(T * i / 8); F = 1; CX = 0; CY = 0;
+    const pts = B.outline.flatMap(p => [P(p[0], p[1], 0), P(p[0], p[1], -BT)]);
+    for (const q of B.parts) pts.push(P(q.p[0], q.p[1], q.hgt));
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    bw = Math.max(bw, Math.max(...xs) - Math.min(...xs)); bh = Math.max(bh, Math.max(...ys) - Math.min(...ys));
+  }
+  F = Math.min((W - 2 * layout.side) / bw, (layout.bottom - layout.top) / bh);
+}
+function center() {               // keep the board centred in its area as the camera moves
+  const [W] = SIZES[FORMAT];
+  const f = F; CX = 0; CY = 0;
+  const pts = B.outline.map(p => P(p[0], p[1], 0));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  CX = W / 2 - (Math.max(...xs) + Math.min(...xs)) / 2;
+  CY = (layout.top + layout.bottom) / 2 - (Math.max(...ys) + Math.min(...ys)) / 2;
+  F = f;
+}
+
+// ---------- drawing helpers ----------
+function poly(pts) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); }
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
+  return "rgb(" + c.join(",") + ")";
+}
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")"; }
+function px(mm, z) { return mm * F / z; }
+function padShape(p, hgt) {
+  const r = -p.r * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), out = [];
+  if (p.s === "c" || p.s === "o") {
+    for (let i = 0; i < 14; i++) {
+      const a = i / 14 * 2 * Math.PI, lx = Math.cos(a) * p.w / 2, ly = Math.sin(a) * p.h / 2;
+      out.push(P(p.p[0] + lx * c - ly * s, p.p[1] + lx * s + ly * c, hgt));
+    }
+  } else {
+    for (const [lx, ly] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const x = lx * p.w / 2, y = ly * p.h / 2;
+      out.push(P(p.p[0] + x * c - y * s, p.p[1] + x * s + y * c, hgt));
+    }
+  }
+  return out;
+}
+
+// ---------- parts ----------
+const LOOK = {
+  chip: ["#1c1c1f", "#26262a"], module: ["#b9bdc4", "#cfd3d9"], cap: ["#a9865e", "#c09a6c"], elec: ["#b9bdc4", "#d6d9de"],
+  res: ["#1b1b1d", "#232326"], ind: ["#2a2b2e", "#3a3b3f"], led: ["#d8d6cc", "#efede4"], diode: ["#1b1b1d", "#262629"],
+  xtal: ["#aeb2b9", "#d3d6db"], switch: ["#1b1b1e", "#2b2b30"], usb: ["#b6bac1", "#d4d7dc"], terminal: ["#1f5fbf", "#2a6fd6"],
+  header: ["#141416", "#1c1c1f"], conn: ["#e3dccb", "#efe9da"], buzzer: ["#141416", "#1e1e21"],
+};
+const LED_COLOR = v => /red/i.test(v) ? "#ff3b30" : /blue/i.test(v) ? "#3d8bff" : /yellow|amber/i.test(v) ? "#ffcc00"
+  : /white/i.test(v) ? "#f4f6ff" : /orange/i.test(v) ? "#ff8a00" : "#3dff6e";
+function partCorners(q, hgt) {
+  const r = q.r * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), [x0, y0, x1, y1] = q.box;
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([lx, ly]) =>
+    P(q.p[0] + lx * c + ly * s, q.p[1] - lx * s + ly * c, hgt));
+}
+function drawPart(q, t) {
+  const look = LOOK[q.k] || LOOK.chip, top = partCorners(q, q.hgt), bot = partCorners(q, 0.02);
+  // sides facing the camera (screen-space winding), lit from the upper left
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, quad = [bot[i], bot[j], top[j], top[i]];
+    const area = (quad[1][0] - quad[0][0]) * (quad[2][1] - quad[0][1]) - (quad[2][0] - quad[0][0]) * (quad[1][1] - quad[0][1]);
+    if (area >= 0) continue;
+    const dx = top[j][0] - top[i][0], k = 0.5 + 0.25 * Math.max(-1, Math.min(1, dx / (Math.abs(dx) + Math.abs(top[j][1] - top[i][1]) + 1e-6)));
+    poly(quad); ctx.fillStyle = shade(look[0], k); ctx.fill();
+  }
+  poly(top);
+  const g = ctx.createLinearGradient(top[0][0], top[0][1], top[2][0], top[2][1]);
+  const metal = ["module", "elec", "xtal", "usb"].includes(q.k);
+  g.addColorStop(0, shade(look[1], metal ? 1.15 : 1.08)); g.addColorStop(metal ? .5 : 1, shade(look[1], metal ? .82 : .92));
+  if (metal) g.addColorStop(1, shade(look[1], 1.05));
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.lineWidth = 1; ctx.stroke();
+  const [x0, y0, x1, y1] = q.box, long = (x1 - x0) >= (y1 - y0);
+  if (q.k === "cap" || q.k === "res") {               // metal end caps
+    const f = 0.24;
+    for (const e of [0, 1]) {
+      const b = long ? [x0 + (x1 - x0) * (e ? 1 - f : 0), y0, x0 + (x1 - x0) * (e ? 1 : f), y1]
+                     : [x0, y0 + (y1 - y0) * (e ? 1 - f : 0), x1, y0 + (y1 - y0) * (e ? 1 : f)];
+      poly(partCorners({ ...q, box: b }, q.hgt + 0.001)); ctx.fillStyle = "#c9ccd2"; ctx.fill();
+    }
+  }
+  if (q.k === "chip" || q.k === "module") label(q, top, long);
+  if (q.k === "switch") { const c = top.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+    ctx.beginPath(); ctx.arc(c[0], c[1], Math.abs(top[1][0] - top[0][0]) * 0.22 + 2, 0, 7); ctx.fillStyle = "#3a3a40"; ctx.fill(); }
+  if (q.k === "led") {
+    const on = ease((t - FINALE + 1.2) / 0.4);
+    if (on > 0) {
+      const col = LED_COLOR(q.v), c = top.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]);
+      poly(top); ctx.fillStyle = rgba(col, 0.9 * on); ctx.fill();
+      ctx.globalCompositeOperation = "lighter";
+      const R = px(9, P(q.p[0], q.p[1], q.hgt)[2]);
+      const rg = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], R);
+      rg.addColorStop(0, rgba(col, 0.75 * on)); rg.addColorStop(0.25, rgba(col, 0.25 * on)); rg.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = rg; ctx.fillRect(c[0] - R, c[1] - R, 2 * R, 2 * R);
+      ctx.globalCompositeOperation = "source-over";
+    }
+  }
+}
+function label(q, top, long) {
+  const text = q.v; if (!text || text.length > 16) return;
+  // map the part's top face onto a unit square, then write along its long side
+  const [x0, y0, x1, y1] = q.box, sq = Math.max(x1 - x0, y1 - y0) / Math.max(1e-3, Math.min(x1 - x0, y1 - y0)) < 1.3;
+  if (sq) {                                         // square chip: write along whichever side looks level
+    const h0 = Math.abs(top[1][0] - top[0][0]) / (Math.abs(top[1][1] - top[0][1]) + 1e-6);
+    const h1 = Math.abs(top[2][0] - top[1][0]) / (Math.abs(top[2][1] - top[1][1]) + 1e-6);
+    long = h0 >= h1;
+  }
+  let [a, b, c, d] = long ? [top[0], top[1], top[2], top[3]] : [top[1], top[2], top[3], top[0]];
+  if (b[0] < a[0]) [a, b, c, d] = [c, d, a, b];      // never upside down: read left to right
+  const ux = [b[0] - a[0], b[1] - a[1]], uy = [d[0] - a[0], d[1] - a[1]];
+  ctx.save();
+  ctx.setTransform(ux[0], ux[1], uy[0], uy[1], a[0], a[1]);
+  const lenx = Math.hypot(ux[0], ux[1]), leny = Math.hypot(uy[0], uy[1]);
+  ctx.scale(1 / lenx, 1 / leny);
+  const size = Math.min(leny * 0.32, lenx * 1.5 / Math.max(text.length, 4));
+  if (size >= 7) {
+    ctx.font = "600 " + size + "px -apple-system, Helvetica, Arial, sans-serif";
+    ctx.fillStyle = q.k === "module" ? "rgba(40,44,50,0.75)" : "rgba(200,200,205,0.55)";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(text, lenx / 2, leny / 2);
+    ctx.beginPath(); ctx.arc(lenx * 0.1, leny * 0.22, Math.max(1.5, size * 0.14), 0, 7);
+    ctx.fillStyle = q.k === "module" ? "rgba(40,44,50,0.4)" : "rgba(200,200,205,0.35)"; ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ---------- one frame ----------
+function frame(t) {
+  const [W, H] = SIZES[FORMAT];
+  cam = camera(t); center();
+  const bg = ctx.createRadialGradient(W / 2, (layout.top + layout.bottom) / 2, 50, W / 2, H / 2, Math.max(W, H) * 0.75);
+  bg.addColorStop(0, "#14202a"); bg.addColorStop(1, "#040506");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // board: edges, then the top face
+  const ot = B.outline.map(p => P(p[0], p[1], 0)), ob = B.outline.map(p => P(p[0], p[1], -BT));
+  for (let i = 0; i < ot.length; i++) {
+    const j = (i + 1) % ot.length, q = [ob[i], ob[j], ot[j], ot[i]];
+    const area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1]);
+    if (area >= 0) continue;
+    poly(q); ctx.fillStyle = "#06261a"; ctx.fill(); ctx.strokeStyle = "#06261a"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  poly(ot);
+  const g = ctx.createLinearGradient(ot[0][0], ot[0][1], ot[Math.floor(ot.length / 2)][0], ot[Math.floor(ot.length / 2)][1]);
+  g.addColorStop(0, "#0f5a33"); g.addColorStop(1, "#073d22");
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = "rgba(160,255,200,0.18)"; ctx.lineWidth = 2; ctx.stroke();
+
+  // copper under the solder mask
+  ctx.lineCap = "round";
+  const allTracks = B.nets.flatMap(n => n.t).concat(B.other);
+  for (const tr of allTracks) {
+    if (tr.l !== 0) continue;
+    const a = P(tr.a[0], tr.a[1], 0.01), b = P(tr.b[0], tr.b[1], 0.01);
+    ctx.strokeStyle = "#16703f"; ctx.lineWidth = Math.max(1, px(tr.w, (a[2] + b[2]) / 2));
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+  // gold pads and vias
+  for (const p of B.pads) {
+    if (!p.top) continue;
+    poly(padShape(p, 0.02)); ctx.fillStyle = "#d8b25a"; ctx.fill();
+    if (p.th) { const c = P(p.p[0], p.p[1], 0.03); ctx.beginPath(); ctx.arc(c[0], c[1], px(Math.min(p.w, p.h) * 0.3, c[2]), 0, 7); ctx.fillStyle = "#0b0d0e"; ctx.fill(); }
+  }
+  for (const v of B.vias) {
+    const c = P(v.p[0], v.p[1], 0.02);
+    ctx.beginPath(); ctx.arc(c[0], c[1], Math.max(1.2, px(v.d / 2, c[2])), 0, 7); ctx.fillStyle = "#c9a14d"; ctx.fill();
+    ctx.beginPath(); ctx.arc(c[0], c[1], Math.max(0.6, px(v.d / 4, c[2])), 0, 7); ctx.fillStyle = "#0b0d0e"; ctx.fill();
+  }
+
+  // light: each step's copper fills in from its source, then pulses keep flowing
+  ctx.globalCompositeOperation = "lighter";
+  let current = null;
+  steps.forEach((s, i) => {
+    if (t < s.start) return;
+    current = s;
+    const next = steps[i + 1];
+    let I = ease((t - s.start) / 0.15);
+    if (next && t > next.start + 0.5) I *= 1 - 0.45 * ease((t - next.start - 0.5) / 0.6);
+    if (t > FINALE) I = Math.max(I, ease((t - FINALE) / 0.6));
+    const R = (t - s.start) * s.speed;
+    const segs = [];
+    for (const n of s.nets) for (const tr of n.t) {
+      if (R <= tr.d) continue;
+      const f = Math.min(1, (R - tr.d) / Math.max(tr.len, 1e-3));
+      const a = P(tr.a[0], tr.a[1], 0.05), b0 = P(tr.b[0], tr.b[1], 0.05);
+      const b = [a[0] + (b0[0] - a[0]) * f, a[1] + (b0[1] - a[1]) * f, (a[2] + b0[2]) / 2];
+      segs.push([a, b, px(tr.w, b[2]), f < 1, tr]);
+    }
+    for (const [mult, alpha, minw] of [[7, 0.07, 7], [3, 0.2, 3], [1.15, 0.95, 1.3]]) {
+      ctx.strokeStyle = mult < 2 ? rgba(mix(s.color, 0.45), alpha * I) : rgba(s.color, alpha * I);
+      for (const [a, b, w] of segs) {
+        ctx.lineWidth = Math.max(minw, w * mult);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+    }
+    // a bright head where the light is still travelling, then pulses along the lit copper
+    for (const [a, b, w, moving, tr] of segs) {
+      if (moving) dot(b[0], b[1], Math.max(3, w * 2.4), s.color, I);
+      else if (t - s.start > 0.6) {
+        const sp = 15, v = 24, off = ((t - s.start) * v) % sp;
+        for (let d = Math.ceil((tr.d - off) / sp) * sp + off; d < tr.d + tr.len; d += sp) {
+          const f = (d - tr.d) / tr.len, b0 = P(tr.b[0], tr.b[1], 0.05);
+          dot(a[0] + (b0[0] - a[0]) * f, a[1] + (b0[1] - a[1]) * f, Math.max(2.2, w * 1.8), s.color, 0.85 * I);
+        }
+      }
+    }
+  });
+  if (t < 0.35) {                                   // the plug-in flash on the first frames
+    ctx.fillStyle = "rgba(255,190,120," + (0.22 * (1 - t / 0.35)) + ")"; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = "source-over";
+
+  // parts, far to near
+  const order = B.parts.map(q => [P(q.p[0], q.p[1], 0)[2], q]).sort((a, b) => b[0] - a[0]);
+  for (const [, q] of order) drawPart(q, t);
+
+  overlay(t, current);
+}
+function mix(hex, k) {                              // toward white
+  const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * k));
+  return "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function dot(x, y, r, col, I) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2);
+  g.addColorStop(0, rgba(mix(col, 0.7), 0.95 * I)); g.addColorStop(0.3, rgba(col, 0.45 * I)); g.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = g; ctx.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
+}
+
+// ---------- text on the clip ----------
+function overlay(t, s) {
+  const [W, H] = SIZES[FORMAT], L = layout;
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.72);
+  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#ffffff";
+  let size = L.tsize; ctx.font = "800 " + size + "px -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif";
+  while (ctx.measureText(B.title).width > W - 120 && size > 30) { size -= 2; ctx.font = "800 " + size + "px -apple-system, Helvetica, Arial, sans-serif"; }
+  ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 18;
+  ctx.fillText(B.title, W / 2, L.title);
+  ctx.font = "500 " + Math.round(L.tsize * 0.47) + "px -apple-system, Helvetica, Arial, sans-serif";
+  ctx.fillStyle = "rgba(235,240,245,0.82)";
+  ctx.fillText("Every trace routed by Claude", W / 2, L.sub);
+  ctx.shadowBlur = 0;
+
+  if (t < FINALE && s) {                            // what is lighting up now
+    const i = steps.indexOf(s) + 1;
+    const text = i + "   " + s.label;
+    ctx.font = "700 " + Math.round(L.tsize * 0.5) + "px ui-monospace, SFMono-Regular, Menlo, monospace";
+    const w = ctx.measureText(text).width + 70, h = L.tsize * 0.95, x = W / 2 - w / 2, y = L.chip - h * 0.68;
+    ctx.fillStyle = "rgba(10,14,18,0.72)"; roundRect(x, y, w, h, h / 2); ctx.fill();
+    ctx.strokeStyle = rgba(s.color, 0.8); ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + 30, y + h / 2, 8, 0, 7); ctx.fillStyle = s.color; ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText(text, x + 50, y + h * 0.66); ctx.textAlign = "center";
+  } else if (t >= FINALE) {
+    const a = ease((t - FINALE) / 0.5);
+    ctx.globalAlpha = a;
+    ctx.font = "700 " + Math.round(L.tsize * 0.52) + "px -apple-system, Helvetica, Arial, sans-serif";
+    ctx.fillStyle = "#fff";
+    const st = B.stats;
+    const copper = st.mm >= 1000 ? (st.mm / 1000).toFixed(2) + " m" : Math.round(st.mm) + " mm";
+    ctx.fillText(st.parts + " parts  ·  " + st.nets + " nets  ·  " + copper + " of traces", W / 2, L.chip);
+    ctx.globalAlpha = 1;
+  }
+  ctx.font = "600 " + Math.round(L.tsize * 0.36) + "px -apple-system, Helvetica, Arial, sans-serif";
+  ctx.fillStyle = "rgba(255,255,255,0.6)";
+  ctx.fillText("Designed with Viaduct · free PCB plugin for Claude Code", W / 2, L.foot);
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+// ---------- playback, recording, image ----------
+let t0 = performance.now(), recording = null;
+const HOLD = /[#&]t=([\d.]+)/.exec(location.hash);      // #t=4.5 shows one moment (for checking a frame)
+function loop(now) {
+  let t = HOLD ? +HOLD[1] : (now - t0) / 1000;
+  if (recording && t >= T) { recording.stop(); recording = null; }
+  if (!recording) t = t % (T + 1.5);              // a short hold on the finished board, then again
+  frame(Math.min(t, T));
+  requestAnimationFrame(loop);
+}
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+const note = document.getElementById("note"), recBtn = document.getElementById("rec");
+recBtn.onclick = () => {
+  if (!window.MediaRecorder || !cv.captureStream) { note.textContent = "This browser can't record a canvas: try Chrome, Edge or Firefox."; return; }
+  const types = ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find(x => MediaRecorder.isTypeSupported(x)) || "";
+  const rec = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 14e6 });
+  const chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
+    download(new Blob(chunks, { type: type || "video/webm" }), B.name + "-viaduct-" + FORMAT + "." + ext);
+    recBtn.disabled = false; recBtn.textContent = "Record clip";
+    note.textContent = ext === "mp4" ? "Saved an MP4, ready to post." :
+      "Saved a WebM. Instagram wants MP4: convert it (e.g. ffmpeg -i in.webm out.mp4) or record in Safari or Chrome 126+.";
+  };
+  recBtn.disabled = true; recBtn.textContent = "Recording… (12 s)";
+  note.textContent = "Keep this tab in front while it records.";
+  t0 = performance.now(); rec.start(250); recording = rec;
+};
+document.getElementById("img").onclick = () => {
+  frame(T - 0.5);
+  cv.toBlob(b => download(b, B.name + "-viaduct-" + FORMAT + ".png"), "image/png");
+};
+document.getElementById("replay").onclick = () => { t0 = performance.now(); };
+const sel = document.getElementById("fmt");
+sel.value = FORMAT;
+sel.onchange = () => { FORMAT = sel.value; fit(); t0 = performance.now(); };
+fit();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

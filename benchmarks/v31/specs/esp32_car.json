@@ -1,0 +1,48 @@
+{
+  "name": "esp32_car", "title": "ESP32-S3 2WD robot car controller",
+  "requirements": {"size": "as small as practical, 4x M3", "power": "2S Li-ion 7.4 V via screw terminal; USB-C for programming", "io": "2 DC motors (DRV8833), HC-SR04 header, 2 headlight LEDs, status LED, battery sense", "noise": "none sensitive"},
+  "board": {"layers": 2, "width": 85, "height": 61, "mounting_holes": {"size": "M3"}},
+  "power_nets": "GND VBUS VBAT_RAW VBAT VSYS +3V3 +5V",
+  "net_classes": [{"name": "Motor", "track": 0.4, "nets": ["MA1", "MA2", "MB1", "MB2", "VBAT"]}, {"name": "Batt", "track": 0.8, "nets": ["VBAT_RAW"]}],
+  "blocks": [
+    {"use": "usb_c_data", "params": {"edge": "left"}, "place": {"U1": {"near": "J1"}}},
+    {"use": "reverse_polarity_pfet", "connect": {"VIN_RAW": "VBAT_RAW", "VOUT": "VBAT"}},
+    {"use": "buck_ap63203_3v3", "connect": {"VIN": "VSYS"}, "place": {"C2": {"near": "U2"}}},
+    {"use": "ldo_ams1117_5v0", "connect": {"VIN": "VBAT"}},
+    {"use": "esp32_s3_wroom1", "params": {"edge": "top"}, "connect": {"IO4": "AIN1", "IO5": "AIN2", "IO6": "BIN1", "IO7": "BIN2", "IO15": "MOT_SLEEP", "IO16": "MOT_FAULT", "IO17": "US_TRIG", "IO18": "US_ECHO", "IO38": "HEAD_L", "IO39": "HEAD_R", "IO2": "LED_STAT", "IO1": "VBAT_SENSE"}},
+    {"use": "drv8833_motor", "connect": {"VM": "VBAT", "SLEEP": "MOT_SLEEP", "FAULT": "MOT_FAULT", "AOUT1": "MA1", "AOUT2": "MA2", "BOUT1": "MB1", "BOUT2": "MB2"}, "place": {"C14": {"near": "U5.14"}}},
+    {"use": "led_indicator", "params": {"resistor": "1k", "color": "green"}, "connect": {"IN": "LED_STAT"}}
+  ],
+  "components": [
+    {"ref": "J10", "symbol": "Connector:Screw_Terminal_01x02", "footprint": "TerminalBlock:TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm", "lcsc": "C474881", "value": "BATT 2S", "place": {"edge": "bottom"}},
+    {"ref": "J11", "symbol": "Connector:Screw_Terminal_01x02", "footprint": "TerminalBlock:TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm", "lcsc": "C474881", "value": "MOTOR A", "current_ma": 1500, "place": {"edge": "right"}},
+    {"ref": "J12", "symbol": "Connector:Screw_Terminal_01x02", "footprint": "TerminalBlock:TerminalBlock_MaiXu_MX126-5.0-02P_1x02_P5.00mm", "lcsc": "C474881", "value": "MOTOR B", "current_ma": 1500, "place": {"edge": "right"}},
+    {"ref": "D20", "part": "LED0805", "value": "white", "place": {"x": 3, "y": 12, "rot": 90}},
+    {"ref": "D21", "part": "LED0805", "value": "white", "place": {"x": 82, "y": 12, "rot": 90}},
+    {"ref": "R24", "part": "R0603", "value": "100", "place": {"near": "D20"}},
+    {"ref": "R25", "part": "R0603", "value": "100", "place": {"near": "D21"}},
+    {"ref": "J13", "part": "HEADER_1x04", "value": "HC-SR04", "place": {"edge": "top"}},
+    {"ref": "C20", "symbol": "Device:C_Polarized", "footprint": "Capacitor_SMD:CP_Elec_6.3x5.4", "lcsc": "C4747964", "value": "100uF 25V", "place": {"near": "J10.1"}},
+    {"ref": "D10", "part": "SS34", "value": "SS34"},
+    {"ref": "D11", "part": "SS34", "value": "SS34", "place": {"near": "J1"}},
+    {"ref": "R20", "part": "R0603", "value": "10k", "place": {"near": "J13.3"}},
+    {"ref": "R21", "part": "R0603", "value": "20k", "place": {"near": "R20"}},
+    {"ref": "R22", "part": "R0603", "value": "100k"},
+    {"ref": "R23", "part": "R0603", "value": "47k"},
+    {"ref": "C21", "part": "C0603", "value": "100nF", "place": {"near": "R23.1"}}
+  ],
+  "nets": {
+    "VBAT_RAW": "J10.1",
+    "GND": "D20.1 D21.1 J10.2 C20.2 J13.4 R21.2 R23.2 C21.2",
+    "VBAT": "C20.1 D10.2 R22.1",
+    "VBUS": "D11.2",
+    "VSYS": "D10.1 D11.1",
+    "MA1": "J11.1", "MA2": "J11.2", "MB1": "J12.1", "MB2": "J12.2",
+    "+5V": "J13.1",
+    "US_TRIG": "J13.2",
+    "HEAD_L": "R24.1", "HL_A": "R24.2 D20.2", "HEAD_R": "R25.1", "HR_A": "R25.2 D21.2",
+    "US_ECHO_5V": "J13.3 R20.1",
+    "US_ECHO": "R20.2 R21.1",
+    "VBAT_SENSE": "R22.2 R23.1 C21.1"
+  }
+}

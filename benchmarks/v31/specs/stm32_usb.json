@@ -1,0 +1,59 @@
+{
+ "name": "stm32_usb",
+ "board": {
+  "layers": 2,
+  "corner_radius": 2,
+  "mounting_holes": {
+   "size": "M2"
+  },
+  "ground_pour": "GND"
+ },
+ "power_nets": "GND VBUS +3V3",
+ "blocks": [
+  {
+   "use": "usb_c_data",
+   "params": {
+    "edge": "left"
+   }
+  },
+  {
+   "use": "ldo_ap2112_3v3"
+  },
+  {
+   "use": "stm32f103c8_core",
+   "connect": {
+    "PB6": "SCL",
+    "PB7": "SDA",
+    "PC13": "LED_IN",
+    "PA0": "BTN"
+   }
+  },
+  {
+   "use": "bme280_i2c"
+  },
+  {
+   "use": "i2c_pullups",
+   "connect": {
+    "VCC": "+3V3"
+   }
+  },
+  {
+   "use": "swd_header",
+   "params": {
+    "edge": "bottom"
+   }
+  },
+  {
+   "use": "led_indicator",
+   "connect": {
+    "IN": "LED_IN"
+   }
+  },
+  {
+   "use": "button",
+   "connect": {
+    "SIG": "BTN"
+   }
+  }
+ ]
+}

@@ -64,6 +64,8 @@ Everything is a normal **KiCad 9 project** you can open and edit at any point.
 | `/viaduct:inquiry [question or design]` | Answers PCB questions, or gives quick feedback on a design, schematic image or Gerbers |
 | `/viaduct:fab [project]` | Gerbers, BOM, pick-and-place and an ordering checklist |
 
+Finished a board? `kipcb share <project>` turns it into a 3D clip with its connections lighting up, ready to post.
+
 A `circuit-reviewer` subagent gives an independent second opinion on any circuit, and the
 `kipcb` engine behind all of it can be used on its own ([CLI reference](plugin/docs/cli.md)).
 
@@ -199,6 +201,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1) | 2026-12-09 | Viaduct 3.1: boards finish routing themselves, and every board becomes a clip you can share |
 | [V3.0.1](https://github.com/virajrungta/viaduct/releases/tag/v3.0.1) | 2026-12-03 | The Claude-directory edition verifies the engine it downloads. |
 | [V3.0](https://github.com/virajrungta/viaduct/releases/tag/v3.0) | 2026-12-02 | Viaduct 3: 61% fewer tokens per board, edits in seconds, and boards that fix themselves |
 | [V2.16](https://github.com/virajrungta/viaduct/releases/tag/v2.16) | 2026-11-22 | A note on how to support Viaduct |

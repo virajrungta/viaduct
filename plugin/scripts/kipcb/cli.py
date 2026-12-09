@@ -383,6 +383,12 @@ def cmd_cost(a):
     return 0 if cost.run(pdir, name) else 1
 
 
+def cmd_share(a):
+    from . import share
+    pdir, name = _project_paths(a.target)
+    return share.run(pdir, name, fmt=a.format, open_page=not a.no_open)
+
+
 def cmd_lcsc(a):
     """C-numbers are looked up; anything else is a search ('kipcb lcsc -s "SHT31 | 10uF 0805"')."""
     from . import lcsc
@@ -597,6 +603,13 @@ def main(argv=None):
     p = sp.add_parser("cost", help="rough JLCPCB cost for 5/10/100 boards: bare boards, assembly and parts "
                       "(needs the fab files)")
     p.add_argument("target"); p.set_defaults(fn=cmd_cost)
+    p = sp.add_parser("share", help="a 3D clip and image of a finished board with its connections lighting up, "
+                                    "ready to post (opens a page with Record clip / Save image)")
+    p.add_argument("target")
+    p.add_argument("--format", choices=["vertical", "square", "wide"], default="vertical",
+                   help="clip shape: 9:16 (Reels/TikTok/Shorts), 1:1 or 16:9 (default vertical)")
+    p.add_argument("--no-open", action="store_true", help="write the page without opening it")
+    p.set_defaults(fn=cmd_share)
     p = sp.add_parser("lcsc", help="look up LCSC/JLCPCB numbers, or search JLCPCB's parts ('a | b'): "
                       "package, basic/extended, stock, price")
     p.add_argument("codes", nargs="+"); p.add_argument("--refresh", action="store_true")

@@ -495,6 +495,188 @@ def heal_dangling(board, max_gap=1.5):
     return healed
 
 
+def net_gaps(board, skip=()):
+    """Where routing is still missing, found from the copper itself: for every net whose pads,
+    tracks and vias form more than one connected group, the shortest gap between the group
+    holding most of its pads and each other group. Returns [(netname, (x0, y0), (x1, y1))]
+    in board units. Nets in skip (planes, poured ground) are left out."""
+    pn = pcbnew()
+    tol = mm(0.001)
+    by_net = {}
+    for p in board.GetPads():
+        if p.GetNetCode() > 0:
+            by_net.setdefault(p.GetNetCode(), []).append(p)
+    for t in board.GetTracks():
+        if t.GetNetCode() > 0 and t.GetClass() in ("PCB_TRACK", "PCB_VIA", "PCB_ARC"):
+            by_net.setdefault(t.GetNetCode(), []).append(t)
+
+    def points(it):
+        if it.GetClass() in ("PCB_TRACK", "PCB_ARC"):
+            return [it.GetStart(), it.GetEnd()]
+        return [it.GetPosition()]
+
+    def layers(it):
+        if it.GetClass() == "PCB_VIA":
+            return None                                   # through via: every layer
+        if it.GetClass() == "PAD":
+            return None if it.GetAttribute() in (pn.PAD_ATTRIB_PTH, pn.PAD_ATTRIB_NPTH) else \
+                {l for l in (pn.F_Cu, pn.B_Cu) if it.IsOnLayer(l)}
+        return {it.GetLayer()}
+
+    def touch(a, b):
+        la, lb = layers(a), layers(b)
+        if la is not None and lb is not None and not (la & lb):
+            return False
+        for q in points(a):
+            if b.HitTest(q, tol):
+                return True
+        for q in points(b):
+            if a.HitTest(q, tol):
+                return True
+        return False
+
+    out = []
+    for code, items in by_net.items():
+        name = items[0].GetNetname()
+        if name in skip or len(items) < 2:
+            continue
+        parent = list(range(len(items)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        boxes = [it.GetBoundingBox() for it in items]
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                if find(i) == find(j) or not boxes[i].Intersects(boxes[j]):
+                    continue
+                if touch(items[i], items[j]):
+                    parent[find(i)] = find(j)
+        groups = {}
+        for i in range(len(items)):
+            groups.setdefault(find(i), []).append(items[i])
+        if len(groups) < 2:
+            continue
+        gl = sorted(groups.values(), key=lambda g: -sum(1 for x in g if x.GetClass() == "PAD"))
+        main = [q for it in gl[0] for q in points(it)]
+        for g in gl[1:]:
+            pts = [q for it in g for q in points(it)]
+            d, a, b = min((((a.x - b.x) ** 2 + (a.y - b.y) ** 2), a, b) for a in main for b in pts)
+            out.append((name, (a.x, a.y), (b.x, b.y)))
+    return out
+
+
+def _snapshot(board):
+    pn = pcbnew()
+    snap = []
+    for t in board.GetTracks():
+        if t.GetClass() == "PCB_VIA":
+            p = t.GetPosition()
+            snap.append(("v", pn.VECTOR2I(p.x, p.y), via_width(t), t.GetDrill(), t.GetNet(), t.IsLocked()))
+        elif t.GetClass() == "PCB_TRACK":
+            a, b = t.GetStart(), t.GetEnd()
+            snap.append(("t", pn.VECTOR2I(a.x, a.y), pn.VECTOR2I(b.x, b.y), t.GetWidth(), t.GetNet(), t.GetLayer(), t.IsLocked()))
+    return snap
+
+
+def _restore(board, snap):
+    pn = pcbnew()
+    for t in list(board.GetTracks()):
+        _delete(board, t)
+    for s in snap:
+        if s[0] == "v":
+            v = pn.PCB_VIA(board)
+            v.SetPosition(s[1]); v.SetWidth(s[2]); v.SetDrill(s[3]); v.SetNet(s[4]); v.SetLocked(s[5])
+            board.Add(v)
+        else:
+            t = pn.PCB_TRACK(board)
+            t.SetStart(s[1]); t.SetEnd(s[2]); t.SetWidth(s[3]); t.SetNet(s[4]); t.SetLayer(s[5]); t.SetLocked(s[6])
+            board.Add(t)
+
+
+def rip_up_and_reroute(pn, board, jar, out, name, passes, budget, skip=(), radii=(2.0, 4.0, 7.0, 12.0), tries=3):
+    """Finish the last few connections the way a person would: around each gap, tear up the
+    other nets' copper that blocks it and route that patch again, everything else held fixed.
+    The patch grows step by step (radii, mm around the gaps), with a few tries at each size
+    since the router is randomized; a result is kept only when it leaves fewer gaps. Fan-out
+    stubs and plane vias are never torn up. Progress is counted in gaps on the nets in play:
+    nets in skip (the ground the pour connects afterwards, inner planes) are neither chased
+    nor counted, since tearing up a little ground copper costs nothing once the pour goes in.
+    Returns (before, after) gap counts."""
+    before = now = len(net_gaps(board, skip))
+    t0 = time.time()
+    dsn = os.path.join(out, name + ".ripup.dsn")
+    ses = dsn[:-4] + ".ses"
+    for r in radii:
+        if now == 0 or time.time() - t0 > budget - 5:
+            break
+        for attempt in range(tries):
+            limit = int(min(20 + 10 * attempt, budget - (time.time() - t0)))
+            if now == 0 or limit < 5:
+                break
+            gaps = net_gaps(board, skip)
+            # one patch per gap (a box around it, r mm bigger), not one box around them all
+            boxes = [(min(a[0], b[0]) - mm(r), min(a[1], b[1]) - mm(r), max(a[0], b[0]) + mm(r), max(a[1], b[1]) + mm(r))
+                     for _, a, b in gaps]
+            snap = _snapshot(board)
+            torn = set()
+            for t in list(board.GetTracks()):
+                if t.IsLocked() or t.GetClass() not in ("PCB_TRACK", "PCB_VIA", "PCB_ARC"):
+                    continue
+                bb = t.GetBoundingBox()
+                if not any(bb.GetRight() >= x0 and bb.GetX() <= x1 and bb.GetBottom() >= y0 and bb.GetY() <= y1
+                           for x0, y0, x1, y1 in boxes):
+                    continue
+                torn.add(t.GetNetname())
+                _delete(board, t)
+            # what is left is held fixed; the fan-out lists put the locked stubs back after import
+            kept_t, kept_v = _kept_copper(board)
+            left_n = now
+            try:
+                cmd, log = _prepare(pn, board, jar, dsn, ses, passes, limit, protect=True)
+                _collect(_launch(cmd, log, out), limit + 20, log, ses)
+                _reset_to_fanout(board)
+                pn.ImportSpecctraSES(board, ses)
+                _dedupe_fanout(board)
+                _dedupe_kept(board, kept_t, kept_v)
+                heal_dangling(board)
+                left_n = len(net_gaps(board, skip))
+            except RuntimeError:
+                pass
+            if left_n >= now:
+                _restore(board, snap)
+                ui.say("  rip-up %.0f mm around %d gap(s), try %d: no better" % (r, len(gaps), attempt + 1))
+                continue
+            ui.say("  rip-up %.0f mm around %d gap(s) (%d nets rerouted): %d -> %d gaps" % (r, len(gaps), len(torn), now, left_n))
+            now = left_n
+            break
+    for f in (dsn, ses):
+        if os.path.exists(f):
+            os.remove(f)
+    return before, now
+
+
+def _dedupe_kept(board, kept_t, kept_v):
+    """The router hands protected wires back too: where two identical tracks or vias now sit
+    on top of each other, drop the extra copy."""
+    seen = set()
+    for t in list(board.GetTracks()):
+        if t.GetClass() == "PCB_VIA":
+            p = t.GetPosition()
+            k = ("v", p.x, p.y, t.GetNetCode())
+        elif t.GetClass() == "PCB_TRACK":
+            a, b = t.GetStart(), t.GetEnd()
+            k = ("t", min((a.x, a.y), (b.x, b.y)), max((a.x, a.y), (b.x, b.y)), t.GetLayer(), t.GetNetCode())
+        else:
+            continue
+        if k in seen and not t.IsLocked():
+            _delete(board, t)
+        else:
+            seen.add(k)
+
+
 def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=None, accept=0):
     """keep: the board carries routing from an edit (edit.py): a list of the nets the edit
     touched (may be empty). The kept routing stays and only what is still unconnected is
@@ -627,9 +809,30 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         elif not done:
             ui.always("route  finishing around the kept routing didn't connect everything; routing the "
                       "whole board again (same placement)")
+    # V3.1: nets the rip-up pass leaves alone (the pour connects ground; planes connect by vias)
+    rip_skip = set(planes.values()) | {_spec_pour_net(pdir, name, board) or _guess_ground(board) or ""}
+    ripped = None
+    in_place = False                          # finished by rip-up between rounds
+    tried_in_place = False
     while not done:
         if n and n % len(plan) == 0:          # a full round of strategies finished
             now = best[0][0] if best else None
+            if now is not None and 0 < now <= int(os.environ.get("KIPCB_RIPUP_FROM", "6")) and not tried_in_place:
+                # a few connections short: finishing them in place is usually much faster than
+                # more whole-board attempts. If it doesn't work, the attempts carry on as before.
+                tried_in_place = True
+                ui.say("  %d connection(s) left; trying to finish them in place" % now)
+                _reset_to_fanout(board)
+                set_power_width(best[2])
+                pn.ImportSpecctraSES(board, best[1])
+                _dedupe_fanout(board)
+                heal_dangling(board)
+                ripped = rip_up_and_reroute(pn, board, jar, out, name, passes,
+                                            budget=int(os.environ.get("KIPCB_RIPUP_MID_SECONDS", "90")), skip=rip_skip)
+                if ripped[1] == 0:
+                    in_place = True
+                    break
+                ui.say("  not finished in place; more whole-board attempts")
             if round_best is not None and now is not None and now >= round_best:
                 ui.say("  no improvement over the last round; stopping here")
                 break
@@ -689,7 +892,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
     if best is None and not skipped:
         raise RuntimeError("no routing attempt produced a result (logs in %s)" % out)
 
-    if best is not None and (best[1] != kept or best[0][0] != 0):
+    if best is not None and not in_place and (best[1] != kept or best[0][0] != 0):
         _reset_to_fanout(board)
         set_power_width(best[2])
         pn.ImportSpecctraSES(board, best[1])
@@ -701,7 +904,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         # router keeps them and only has to finish the few missing connections
         ui.say("completion pass for %d missing connection(s)..." % board.GetConnectivity().GetUnconnectedCount(True))
         try:
-            _freeroute(pn, board, jar, dsn, ses, out, passes, max(60, timeout // 5))
+            _freeroute(pn, board, jar, dsn, ses, out, passes, min(60, max(20, timeout // 5)))
             completed = True
         except RuntimeError:
             completed = False                 # no result in time: keep the best attempt as it is
@@ -712,6 +915,13 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         healed += heal_dangling(board)
         board.BuildConnectivity()
         ui.say("after completion: %d unconnected" % board.GetConnectivity().GetUnconnectedCount(True))
+    if not in_place and board.GetConnectivity().GetUnconnectedCount(True) and not skipped and net_gaps(board, rip_skip):
+        # V3.1: tear up what blocks the last gaps and route those patches again
+        ripped = rip_up_and_reroute(pn, board, jar, out, name, passes,
+                                    budget=int(os.environ.get("KIPCB_RIPUP_SECONDS", "240")), skip=rip_skip)
+        board.BuildConnectivity()
+        if ripped[1] < ripped[0]:
+            ui.say("rip-up and reroute: %d -> %d gaps off ground" % ripped)
     set_power_width(base_w)   # tracks keep their routed width; the project keeps the intended class
     for f in glob.glob(os.path.join(out, "%s.attempt*" % name)):
         if best is None or f != best[1]:
@@ -739,7 +949,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
     _write_route_json(pdir, {
         "seconds": round(time.time() - t_route), "parallel": batch, "attempts": attempts,
         "chosen": learn.arm_label(best[3]) if best else "kept from the last run",
-        "edit": keep is not None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
+        "edit": keep is not None, "ripup": list(ripped) if ripped else None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
         "tracks": ntracks, "vias": nvias, "bottom_mm": round(bottom_signal_length(board), 1),
         "drc_ok": rc == 0})
     for p in rendermod.render(pdir, name, "review"):

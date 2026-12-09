@@ -1,0 +1,54 @@
+{
+ "name": "rp2040_logger",
+ "board": {
+  "layers": 2,
+  "corner_radius": 2,
+  "mounting_holes": {
+   "size": "M2"
+  },
+  "ground_pour": "GND",
+  "width": 60,
+  "height": 44
+ },
+ "power_nets": "GND VBUS +3V3",
+ "blocks": [
+  {
+   "use": "usb_c_data",
+   "params": {
+    "edge": "left"
+   }
+  },
+  {
+   "use": "ldo_ap2112_3v3"
+  },
+  {
+   "use": "rp2040_minimal",
+   "connect": {
+    "GPIO4": "SDA",
+    "GPIO5": "SCL",
+    "GPIO25": "LED_IN"
+   }
+  },
+  {
+   "use": "sht31_i2c"
+  },
+  {
+   "use": "i2c_pullups",
+   "connect": {
+    "VCC": "+3V3"
+   }
+  },
+  {
+   "use": "swd_header",
+   "params": {
+    "edge": "bottom"
+   }
+  },
+  {
+   "use": "led_indicator",
+   "connect": {
+    "IN": "LED_IN"
+   }
+  }
+ ]
+}

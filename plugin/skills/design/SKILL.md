@@ -218,6 +218,8 @@ user should confirm (current limits, part choices, part numbers that were
 picked automatically, missing LCSC numbers).
 Mention how to open it in KiCad (macOS: `open "<project>.kicad_pro"`; Windows:
 `start "" "<project>.kicad_pro"`, or double-click it) and `/viaduct:fab` to order.
+In one line, offer `kipcb share <project>` (a 3D clip of the board with its connections
+lighting up, ready to post); run it only if the user says yes, since it opens their browser.
 Be honest: autorouted boards work but aren't optimal; recommend a human review
 for switching regulators, RF and high-speed signals.
 

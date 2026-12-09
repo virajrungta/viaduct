@@ -1,0 +1,36 @@
+[
+ {
+  "board": "esp32_car",
+  "wall": 75,
+  "status": "NEEDS WORK: ESP32-S3 2WD robot car controller",
+  "unrouted": 0,
+  "vias": 41,
+  "tracks": 540,
+  "drc_errors": 0,
+  "drc_unconnected": 0,
+  "route_s": 49,
+  "attempts": 2,
+  "size": "85x61",
+  "layers": 2,
+  "parts": 50,
+  "usb_skew_mm": 13.1,
+  "usb_vias": "3/2"
+ },
+ {
+  "board": "rp2040_logger",
+  "wall": 37,
+  "status": "NEEDS WORK: rp2040_logger",
+  "unrouted": 0,
+  "vias": 39,
+  "tracks": 564,
+  "drc_errors": 0,
+  "drc_unconnected": 0,
+  "route_s": 24,
+  "attempts": 1,
+  "size": "60x44",
+  "layers": 2,
+  "parts": 43,
+  "usb_skew_mm": 16.2,
+  "usb_vias": "2/3"
+ }
+]

@@ -28,6 +28,14 @@ DIFF = [(re.compile(r"^(.*?)(_?)DP$", re.I), "DN"), (re.compile(r"^(.*?)(_?)P$",
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 
+# Parts that run USB at High Speed (480 Mbit/s) or faster. Every other USB device here
+# (RP2040/RP2350, ESP32-S2/S3/C3/C6, STM32F0/F1/F4 FS, ATmega32U4, SAMD, CH340/CP210x/FT232R)
+# is Full Speed: at 12 Mbit/s, with edges of 4-20 ns, D+/D- lengths don't need matching.
+USB_HS_PART = re.compile(r"USB33[0-4]\d|USB25\d\d|USB3\d{3}|FT2232H|FT232H|FT4232H|FT60\d|CY7C680|CYUSB|FE1\.1|"
+                         r"GL850|GL3523|SL2\.1|CH334|CH335|CH569|TUSB\d|TUSB|STM32[FH]7|STM32H[57]|STM32U5[A-Z9]|"
+                         r"LAN95\d\d|LAN78\d\d|AX88179|RTL8153|ULPI|IMXRT|MIMXRT|LPC18|LPC43|ASM\d{4}|VL8\d\d", re.I)
+USB_PAIR = re.compile(r"USB|^D[+-]$|^D[PN]$", re.I)
+
 
 def _n(net):
     return net.lstrip("/")
@@ -292,6 +300,12 @@ def check(pdir, name, board=None):
             vb = sum(1 for v in vias if v.GetNetname() == p)
             mism = abs(la - lb)
             probs = []
+            if USB_PAIR.search(base) and not any(USB_HS_PART.search((fp.GetValue() or "") + " " + str(fp.GetFPID().GetLibItemName()))
+                                                 for fp in fps.values()):
+                # Full-Speed USB: no length or via matching needed; just keep the pair short
+                rep.add("diff pair", PASS, "%s/%s: %.1f / %.1f mm -- Full-Speed USB (12 Mbit/s), so the lengths "
+                        "don't need matching" % (base, partner_name, la, lb))
+                break
             if mism > 2.0:
                 probs.append("length mismatch %.1f mm" % mism)
             if va != vb:

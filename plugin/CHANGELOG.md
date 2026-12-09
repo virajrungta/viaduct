@@ -11,6 +11,18 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.1 - 2026-12-09
+
+**Viaduct 3.1: boards finish routing themselves, and every board becomes a clip you can share**
+
+![V3.0.1 vs V3.1: the two hardest benchmark boards came out fully routed in 3 of 3 runs instead of 2 of 3](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v31-routing.png)
+
+![kipcb share: an RP2040 board in 3D with its reset and debug lines lit](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v31-share.png)
+
+- **The last connections finish themselves.** When the autorouter gets a board within a few connections of done, Viaduct now finishes them the way a person would: it finds each gap from the copper, tears up the traces crowding it, and routes just that patch again with the rest of the board held in place, widening the patch until everything connects. A result is kept only if it leaves fewer gaps. If that doesn't close the board, routing carries on exactly as before, and the patch pass gets a second go at the end. On the two hardest benchmark boards (a 43-part RP2040 logger and a 50-part ESP32-S3 robot controller), V3.1 came out fully routed in all 6 runs; V3.0.1 left 3 connections to finish by hand in 2 of 6. All 7 benchmark boards have no DRC errors. Finishing in place can take a few minutes on the hardest boards, so they can take longer than a lucky V3.0.1 run (median 184 s instead of 130 s on the RP2040 logger, 245 s instead of 75 s on the robot board); smaller boards take the same time as before. The benchmark and its specs are in `benchmarks/v31/`.
+- **Share your board: `kipcb share <project>`.** Opens your finished board in 3D with its connections lighting up one by one: power first, then each group of signals (USB data, flash, sensors, clock…), ending with the whole board glowing. Record clip saves a 12-second video for Reels, TikTok or Shorts (9:16), a feed post (1:1) or YouTube and X (16:9); Save image saves a PNG. It's one self-contained page: nothing is downloaded or uploaded. After a design, Claude offers it in one line.
+- **No more USB length warnings that don't apply.** Every USB chip in the block library (RP2040, ESP32-C3/S3, STM32F103, CH340C…) runs USB at Full Speed (12 Mbit/s), where D+/D- lengths don't need matching, so the noise check now passes those pairs and says why. Boards with a High-Speed USB part (USB3300-family PHYs, FT232H, USB hubs…) still get the length and via checks.
+
 ## V3.0.1 - 2026-12-03
 
 - **The Claude-directory edition verifies the engine it downloads.** The engine archive is now built by the release script, its SHA-256 is pinned in the directory edition's install steps, and the archive is unpacked only if the checksum matches, so what runs is exactly what was reviewed.

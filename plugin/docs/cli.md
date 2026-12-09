@@ -56,6 +56,7 @@ these commands for you, but they also work on their own.
 | `kipcb inspect <project or .kicad_sch> [--schematic-only\|--board-only] [--json]` | Compares a KiCad project, hand-drawn or generated, with real open-source designs. **Schematic**: each chip's pins against how real designs wire them (decoupling caps and pull-ups most designs have, pins left open that designs connect, unusual values); WARN needs strong agreement across 8+ designs, weaker hints are notes. **Board**: how full it is against the most similar routed boards, the layout score, and how close crystals, ESD arrays, inductors and bootstrap capacitors sit. Two-sided boards are compared per side |
 | `kipcb netlist <project>` | Components and nets with pin functions, for review |
 | `kipcb render <project> [--what build\|review\|full]` | Previews into `previews/`: `review.png` (board, top), `schematic.png/.pdf`; `full` adds `bottom.png` and `board.pdf` |
+| `kipcb share <project> [--format vertical\|square\|wide] [--no-open]` | Writes `share/<name>-share.html` and opens it: the board in 3D with its connections lighting up one by one (power first), with buttons to record a 12 s clip (MP4 where the browser supports it, else WebM) and save a PNG. One self-contained page: no downloads, nothing uploaded |
 | `kipcb report <project>` | Prints the summary (status, project location, board, checks, files, what to check); also in `reports/REPORT.md` |
 
 ## Learning

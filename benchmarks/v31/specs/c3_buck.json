@@ -1,0 +1,46 @@
+{
+ "name": "c3_buck",
+ "board": {
+  "layers": 2,
+  "corner_radius": 2,
+  "mounting_holes": {
+   "size": "M2"
+  },
+  "ground_pour": "GND"
+ },
+ "power_nets": "GND VIN +3V3",
+ "blocks": [
+  {
+   "use": "dc_jack_input",
+   "params": {
+    "edge": "left"
+   }
+  },
+  {
+   "use": "buck_ap63203_3v3"
+  },
+  {
+   "use": "esp32_c3_wroom02",
+   "connect": {
+    "IO4": "SDA",
+    "IO5": "SCL",
+    "IO6": "LED_DATA"
+   }
+  },
+  {
+   "use": "sht31_i2c"
+  },
+  {
+   "use": "i2c_pullups",
+   "connect": {
+    "VCC": "+3V3"
+   }
+  },
+  {
+   "use": "ws2812b_led",
+   "connect": {
+    "DIN": "LED_DATA"
+   }
+  }
+ ]
+}
