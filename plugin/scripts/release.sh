@@ -78,8 +78,25 @@ echo "$SHA  viaduct-engine-$TAG.tar.gz" > ../engine.sha256
 python3 tools/build_lite.py
 
 PYTHONPATH=scripts python3 -m unittest discover -s tests
+# Each validation must pass, or the release stops here (before anything is committed or pushed).
+# The one allowance: the full edition keeps its tools in bin/, which claude.ai's plugin directory
+# refuses. That's expected (the directory gets ../lite, which must pass with no warnings at all).
+validate() {   # validate <dir> [allowed warning text]
+  local out
+  if out="$(claude plugin validate --strict "$1" 2>&1)"; then return 0; fi
+  if [[ -n "${2:-}" ]] && grep -q "Found 1 warning" <<<"$out" && grep -q "$2" <<<"$out" \
+     && ! grep -qiE "Found [0-9]+ error" <<<"$out"; then
+    echo "validate $1: passed (the one warning is the expected one: $2)"
+    return 0
+  fi
+  echo "$out" >&2
+  echo "release stopped: \`claude plugin validate --strict $1\` failed (nothing was committed)" >&2
+  exit 1
+}
 if command -v claude >/dev/null; then
-  claude plugin validate --strict .. && claude plugin validate --strict . && claude plugin validate --strict ../lite
+  validate ..
+  validate . "files in its bin/ folder"
+  validate ../lite
 fi
 
 NOTES="$(python3 - "$VERSION" <<'EOF'

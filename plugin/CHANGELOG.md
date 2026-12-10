@@ -11,6 +11,10 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.1.2 - 2026-12-10
+
+- **Releases stop on a failed plugin check.** The release script ran `claude plugin validate` on the repo, the full plugin and the directory edition, but a failure didn't stop it, so a release could go out with a plugin that doesn't validate. Each check must now pass before anything is committed or pushed. The full plugin is allowed its one known warning (its tools live in `bin/`, which only matters for claude.ai's directory, where the lite edition is listed and passes with no warnings).
+
 ## V3.1.1 - 2026-12-10
 
 **Viaduct 3.1.1: 62% fewer tokens per design than V3.1, and boards that come out DRC-clean**
