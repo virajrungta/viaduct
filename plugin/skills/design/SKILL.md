@@ -191,6 +191,12 @@ debugging one stage.
   middle, a blocking check). Cosmetic tweaks (a header's rotation, a little more
   room somewhere) go in the hand-off as suggestions, not another run. Never
   tighten `board.spacing` to fix a warning.
+- **Board size**: "as small as practical" is what auto-sizing already does (it
+  shrinks the board while every part fits at full spacing), so leave `width`,
+  `height` and `spacing` out and take the size the run picks. Don't shrink it
+  afterwards with `compact` spacing or a smaller W×H and rerun; mention in the
+  hand-off that a tighter board is possible if the user wants one. Set a size
+  only when the user gives real dimensions (an enclosure, a W×H).
 - **Report**: every *Blocking* item must be fixed; a noise FAIL is blocking.
   *Check* items and non-blocking preflight warnings go into the hand-off as they
   are: don't research or fix them unless the user asked for that (each extra

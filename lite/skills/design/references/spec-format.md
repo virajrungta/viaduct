@@ -106,7 +106,7 @@ Fields you set yourself (e.g. `footprint`) win over the catalog.
 - `ground_pour`: net to pour on both copper layers (default: GND if present). `null` disables it.
 - `spacing`: `"compact"`, `"normal"` (default) or `"roomy"`. Sets the clearance
   between parts; ICs get extra room to fan out their traces. Use roomy for
-  hand soldering or noise-sensitive boards, and compact only when size is critical.
+  hand soldering or noise-sensitive boards, and compact only when the user asks for it or gives a size that doesn't fit at normal spacing. For "as small as practical", leave it out: auto-sizing already shrinks the board.
 
 Coordinates are mm from the board's **top-left** corner, with X right and Y down.
 

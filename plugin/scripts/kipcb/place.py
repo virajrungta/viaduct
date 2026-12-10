@@ -50,6 +50,7 @@ class Part(object):
         self.margin = margin
         self.spread = 0.0                # extra room on a roomy board, only between spread parts
         self.bonus = 0.0                 # part of margin kept for this part's own helpers
+        self.bonus_learned = 0.0         # part of that bonus topped up for the helpers' learned room
         self.learned = 0.0               # part of margin learned from earlier unrouted boards
         self.supply_pin = False          # its "near" pin is a chip's supply pin (power in/out)
         self.squeezed = False
@@ -136,6 +137,15 @@ class Placer(object):
         # another part's helper: that one sits at its own target, not in this part's pin area
         mp = p.margin - (p.bonus if q.near_ref else 0.0)
         mq = q.margin - (q.bonus if p.near_ref else 0.0)
+        # two chips that both keep room for their helpers: their kept rooms already add up
+        # between them, so the learned top-up of that room (pcbgen: for a neighbour that keeps
+        # none, like an RP2040's SWD header) doesn't apply. Added on both sides, an RP2040 and
+        # an AMS1117 had to stay 8.4 mm apart and the regulator was squeezed into a corner.
+        if p.bonus and q.bonus:
+            if not q.near_ref:
+                mp -= p.bonus_learned
+            if not p.near_ref:
+                mq -= q.bonus_learned
         if siblings:     # side by side at one chip's pins: learned room once per pair, as above
             return mp + mq - min(p.learned, q.learned) + extra
         return mp + mq + extra
@@ -194,9 +204,15 @@ class Placer(object):
         belongs at the data pins, not the middle of the receptacle body), else q's centre."""
         pads = q.pad_abs(x, y, rot)
         if pin:
-            for num, px, py, net in pads:
-                if num == pin:
-                    return (px, py, net)
+            # a pin with several pads (a SOT-223's pin 2 is a leg and the tab) is reached at
+            # any of them: (x, y, net, all pad points). With only the leg as target, an
+            # AMS1117 whose legs faced a mounting hole left its output cap 6 mm away while
+            # the tab side was open.
+            hits = [(px, py, net) for num, px, py, net in pads if num == pin]
+            if len(hits) > 1:
+                return hits[0] + (tuple((h[0], h[1]) for h in hits),)
+            if hits:
+                return hits[0]
         mine = {n for _, _, _, n in asker.pads if n}
         shared = [(px, py, n) for _, px, py, n in pads if n in mine]
         pts = [t for t in shared if self.net_sizes.get(t[2], 0) <= BIG_NET] or shared
@@ -211,10 +227,12 @@ class Placer(object):
         """Distance from part to a near-target. When the target is a pin, measure
         from this part's pad on the same net (e.g. a cap's supply pad to the IC's
         VDD pin): that is the loop that matters for decoupling."""
-        tx, ty, net = target
+        tx, ty, net = target[:3]
         if net:      # one net (a pin), or the nets this part shares with the target part
             nets = net if isinstance(net, frozenset) else (net,)
-            ds = [math.hypot(px - tx, py - ty) for num, px, py, n in part.pad_abs(x, y, rot) if n in nets]
+            pts = _points(target)
+            ds = [math.hypot(px - a, py - b) for num, px, py, n in part.pad_abs(x, y, rot) if n in nets
+                  for a, b in pts]
             if ds:
                 return min(ds)
         b = part.box(x, y, rot)
@@ -320,12 +338,13 @@ class Placer(object):
         placed_pads = self._placed_pads(part)
         tx, ty = self._target(part, placed_pads)
         near = self._near_target(part)
+        pts = _points(near) if near else ((tx, ty),)
         cands = []
         nx, ny = int(self.W / step) + 1, int(self.H / step) + 1
         for i in range(nx):
             for j in range(ny):
                 x, y = i * step, j * step
-                cands.append(((x - tx) ** 2 + (y - ty) ** 2, x, y))
+                cands.append((min((x - a) ** 2 + (y - b) ** 2 for a, b in pts), x, y))
         cands.sort()
         best = None
         feasible = 0
@@ -444,6 +463,7 @@ class Placer(object):
             remaining = [p for p in remaining if p.x is None]
         while remaining:
             placed_refs_pads = self._placed_pads(None)
+            hosts = {q.near_ref for q in self.parts if q.near_ref}
             def score(p):
                 links = sum(1 for n, _, _, net in p.pads if net in placed_refs_pads
                             and self.net_sizes.get(net, 0) <= BIG_NET)
@@ -462,7 +482,11 @@ class Placer(object):
                     decoupling = 2 if self.net_sizes.get(tgt[2], 0) > BIG_NET or p.supply_pin else 1
                 # a switching regulator's inductor goes before its helpers: the SW node must be short
                 inductor = 1 if tgt and p.ref[:1] == "L" and p.ref[1:2].isdigit() else 0
-                return (-blocked, inductor, decoupling, near_ready, links, p.npads)
+                # a part others asked to sit near (a regulator and its caps) goes before loose
+                # parts nobody waits for: wired only to rails, an AMS1117 scored no links, went
+                # in after the LED and pull-ups, didn't fit and left its input cap 8 mm out
+                host = 1 if p.ref in hosts else 0
+                return (-blocked, inductor, decoupling, near_ready, host, links, p.npads)
             nxt = max(remaining, key=score)
             remaining.remove(nxt)
             if not self._place_free(nxt, step) and not self._place_tighter(nxt, step):
@@ -501,9 +525,9 @@ class Placer(object):
             if p.hint["near"] in checked:
                 continue
             checked.add(p.hint["near"])
-            tx, ty, net = tgt
-            d = min((math.hypot(x - tx, y - ty) for _, pads in caps for _, x, y, n in pads if n == net),
-                    default=None)
+            net = tgt[2]
+            d = min((math.hypot(x - a, y - b) for _, pads in caps for _, x, y, n in pads if n == net
+                     for a, b in _points(tgt)), default=None)
             if d is not None and d > FAR_DECOUPLING:
                 self.log.append("nearest capacitor is %.1f mm from %s (decoupling belongs at the pin)" % (
                     d, p.hint["near"]))
@@ -560,6 +584,11 @@ def _away(hint):
         return [(r, float(d)) for r, d in away.items()]
     need = float(hint.get("min_dist", 8.0))
     return [(r, need) for r in ([away] if isinstance(away, str) else away)]
+
+
+def _points(target):
+    """The points a near-target can be reached at: its pads for a pin with several, else one."""
+    return target[3] if len(target) > 3 else (target[:2],)
 
 
 def _near_ref(p):

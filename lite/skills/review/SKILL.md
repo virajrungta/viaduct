@@ -10,24 +10,24 @@ argument-hint: "[path to project dir, .kicad_pro, or design spec .json]"
 
 This plugin drives `kipcb`, Viaduct's open-source KiCad engine (MIT,
 https://github.com/virajrungta/viaduct), which runs on the user's computer.
-Below, `kipcb` means `"$HOME/.viaduct/engine/3.1/plugin/bin/kipcb"`; always call
+Below, `kipcb` means `"$HOME/.viaduct/engine/3.1.1/plugin/bin/kipcb"`; always call
 it by that full path. Before the first kipcb command in a session:
 
-1. Check it's there: `test -x "$HOME/.viaduct/engine/3.1/plugin/bin/kipcb" && echo installed`
-2. If it isn't, tell the user Viaduct needs its engine: release V3.1 of the
+1. Check it's there: `test -x "$HOME/.viaduct/engine/3.1.1/plugin/bin/kipcb" && echo installed`
+2. If it isn't, tell the user Viaduct needs its engine: release V3.1.1 of the
    open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
-   `~/.viaduct/engine/3.1`. Ask with AskUserQuestion before downloading. If they
-   agree, run these commands. The download is pinned to release V3.1 and to its
+   `~/.viaduct/engine/3.1.1`. Ask with AskUserQuestion before downloading. If they
+   agree, run these commands. The download is pinned to release V3.1.1 and to its
    SHA-256 checksum, and it's unpacked only if the checksum matches:
 
    ```bash
-   mkdir -p "$HOME/.viaduct/engine/3.1"
-   curl -fsSL -o "$HOME/.viaduct/engine/v3.1.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.1/viaduct-engine-v3.1.tar.gz
-   test "$( (sha256sum "$HOME/.viaduct/engine/v3.1.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.1.tar.gz") | cut -d' ' -f1)" = "c3de140a85f3459096fccd86f82516c725a207bb1d6dcc8fcc2223a9cb2ad5fc" && tar -xzf "$HOME/.viaduct/engine/v3.1.tar.gz" -C "$HOME/.viaduct/engine/3.1" --strip-components=1 && echo verified
+   mkdir -p "$HOME/.viaduct/engine/3.1.1"
+   curl -fsSL -o "$HOME/.viaduct/engine/v3.1.1.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.1.1/viaduct-engine-v3.1.1.tar.gz
+   test "$( (sha256sum "$HOME/.viaduct/engine/v3.1.1.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.1.1.tar.gz") | cut -d' ' -f1)" = "8e7051a53c693aff26edc0efcaf6fd5e37c95ee8adae8aa649b0820430015e34" && tar -xzf "$HOME/.viaduct/engine/v3.1.1.tar.gz" -C "$HOME/.viaduct/engine/3.1.1" --strip-components=1 && echo verified
    ```
 
    If the last command doesn't print `verified`, the checksum didn't match: delete
-   `~/.viaduct/engine/v3.1.tar.gz` and the empty `~/.viaduct/engine/3.1` folder, don't
+   `~/.viaduct/engine/v3.1.1.tar.gz` and the empty `~/.viaduct/engine/3.1.1` folder, don't
    run anything from the download, and tell the user to reinstall Viaduct from its
    GitHub page.
 

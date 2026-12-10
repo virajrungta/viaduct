@@ -266,6 +266,7 @@ def compute_placement(design, sch_builder, W, H, holes, quiet=False, step=None, 
         parts.append(place.Part(c.ref, c.fp.courtyard, pads, hint,
                                 len(c.fp.pads), margin, c.fp.court_rects))
         parts[-1].bonus = bonus
+        parts[-1].bonus_learned = 2 * helper_learned.get(c.ref, 0.0) if bonus else 0.0
         parts[-1].learned = learned[c.ref]
         near = (hint or {}).get("near") or ""
         if "." in near:

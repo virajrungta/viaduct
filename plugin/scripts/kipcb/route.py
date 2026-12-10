@@ -621,36 +621,86 @@ def rip_up_and_reroute(pn, board, jar, out, name, passes, budget, skip=(), radii
             boxes = [(min(a[0], b[0]) - mm(r), min(a[1], b[1]) - mm(r), max(a[0], b[0]) + mm(r), max(a[1], b[1]) + mm(r))
                      for _, a, b in gaps]
             snap = _snapshot(board)
-            torn = set()
-            for t in list(board.GetTracks()):
-                if t.IsLocked() or t.GetClass() not in ("PCB_TRACK", "PCB_VIA", "PCB_ARC"):
-                    continue
-                bb = t.GetBoundingBox()
-                if not any(bb.GetRight() >= x0 and bb.GetX() <= x1 and bb.GetBottom() >= y0 and bb.GetY() <= y1
-                           for x0, y0, x1, y1 in boxes):
-                    continue
-                torn.add(t.GetNetname())
-                _delete(board, t)
-            # what is left is held fixed; the fan-out lists put the locked stubs back after import
-            kept_t, kept_v = _kept_copper(board)
-            left_n = now
-            try:
-                cmd, log = _prepare(pn, board, jar, dsn, ses, passes, limit, protect=True)
-                _collect(_launch(cmd, log, out), limit + 20, log, ses)
-                _reset_to_fanout(board)
-                pn.ImportSpecctraSES(board, ses)
-                _dedupe_fanout(board)
-                _dedupe_kept(board, kept_t, kept_v)
-                heal_dangling(board)
-                left_n = len(net_gaps(board, skip))
-            except RuntimeError:
-                pass
+            torn = _reroute_patches(pn, board, jar, out, dsn, ses, passes, limit, boxes)
+            left_n = now if torn is None else len(net_gaps(board, skip))
             if left_n >= now:
                 _restore(board, snap)
                 ui.say("  rip-up %.0f mm around %d gap(s), try %d: no better" % (r, len(gaps), attempt + 1))
                 continue
             ui.say("  rip-up %.0f mm around %d gap(s) (%d nets rerouted): %d -> %d gaps" % (r, len(gaps), len(torn), now, left_n))
             now = left_n
+            break
+    for f in (dsn, ses):
+        if os.path.exists(f):
+            os.remove(f)
+    return before, now
+
+
+def _reroute_patches(pn, board, jar, out, dsn, ses, passes, limit, boxes):
+    """Tear up the unlocked copper inside the boxes (board units) and let the router redo it,
+    everything else held fixed. Returns the nets torn up, or None if the router gave no result
+    (the caller restores its snapshot either way when the result is no better)."""
+    torn = set()
+    for t in list(board.GetTracks()):
+        if t.IsLocked() or t.GetClass() not in ("PCB_TRACK", "PCB_VIA", "PCB_ARC"):
+            continue
+        bb = t.GetBoundingBox()
+        if not any(bb.GetRight() >= x0 and bb.GetX() <= x1 and bb.GetBottom() >= y0 and bb.GetY() <= y1
+                   for x0, y0, x1, y1 in boxes):
+            continue
+        torn.add(t.GetNetname())
+        _delete(board, t)
+    # what is left is held fixed; the fan-out lists put the locked stubs back after import
+    kept_t, kept_v = _kept_copper(board)
+    try:
+        cmd, log = _prepare(pn, board, jar, dsn, ses, passes, limit, protect=True)
+        _collect(_launch(cmd, log, out), limit + 20, log, ses)
+        _reset_to_fanout(board)
+        pn.ImportSpecctraSES(board, ses)
+        _dedupe_fanout(board)
+        _dedupe_kept(board, kept_t, kept_v)
+        heal_dangling(board)
+    except RuntimeError:
+        return None
+    return torn
+
+
+def clear_violations(pn, board, jar, out, name, passes, budget, check, skip=(), radii=(1.5, 3.0, 6.0), tries=2):
+    """V3.1.1 fallback, for when no attempt came back DRC-clean: the best complete one goes
+    in, and the copper around each routing DRC error (clearance, mostly) is torn up and
+    routed again, the same way rip_up_and_reroute finishes gaps. A patch is kept only when
+    it leaves fewer DRC errors and no more gaps. check() runs DRC and returns the routing
+    errors. Returns (before, after) error counts."""
+    errs = check() or []
+    before = now = len(errs)
+    gaps0 = len(net_gaps(board, skip))
+    t0 = time.time()
+    dsn = os.path.join(out, name + ".drcfix.dsn")
+    ses = dsn[:-4] + ".ses"
+    for r in radii:
+        if now == 0 or time.time() - t0 > budget - 5:
+            break
+        for attempt in range(tries):
+            limit = int(min(20 + 10 * attempt, budget - (time.time() - t0)))
+            if now == 0 or limit < 5:
+                break
+            boxes = [(mm(min(p[0] for p in e["pos"]) - r), mm(min(p[1] for p in e["pos"]) - r),
+                      mm(max(p[0] for p in e["pos"]) + r), mm(max(p[1] for p in e["pos"]) + r))
+                     for e in errs if e["pos"]]
+            if not boxes:
+                break
+            snap = _snapshot(board)
+            torn = _reroute_patches(pn, board, jar, out, dsn, ses, passes, limit, boxes)
+            new = None
+            if torn is not None and len(net_gaps(board, skip)) <= gaps0:
+                new = check()
+            if new is None or len(new) >= now:
+                _restore(board, snap)
+                ui.say("  DRC fix %.1f mm around %d error(s), try %d: no better" % (r, len(boxes), attempt + 1))
+                continue
+            ui.say("  DRC fix %.1f mm around %d error(s) (%d nets rerouted): %d -> %d errors" % (
+                r, len(boxes), len(torn), now, len(new)))
+            errs, now = new, len(new)
             break
     for f in (dsn, ses):
         if os.path.exists(f):
@@ -675,6 +725,55 @@ def _dedupe_kept(board, kept_t, kept_v):
             _delete(board, t)
         else:
             seen.add(k)
+
+
+def routing_drc(board, pdir, name, out):
+    """V3.1.1: the DRC errors the router's own copper causes, checked on a copy of the board as
+    it stands (before the pour). A complete attempt is only finished when this is empty:
+    Freerouting now and then hands back a complete result that breaks clearance. An error
+    counts only when one of its items is an unlocked track or via (router copper), so
+    placement or fan-out issues don't throw out every attempt. Returns a list of
+    {"type", "pos": [(x, y) in mm], "nets"}, or None when DRC couldn't run (then the attempt
+    is judged by connectivity alone, as before)."""
+    pn = pcbnew()
+    d = os.path.join(out, "drc_check")
+    os.makedirs(d, exist_ok=True)
+    for ext in (".kicad_pro", ".kicad_dru"):       # the project's rules, not KiCad's defaults
+        src = os.path.join(pdir, name + ext)
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(d, name + ext))
+    pcb = os.path.join(d, name + ".kicad_pcb")
+    rpt = os.path.join(d, "drc.json")
+    fn = board.GetFileName()
+    try:
+        if os.path.exists(rpt):
+            os.remove(rpt)
+        pn.SaveBoard(pcb, board, True)              # True: leave the open project's settings alone
+        kienv.run_cli(["pcb", "drc", "--format", "json", "--severity-error", "-o", rpt, pcb], check=False)
+        with open(rpt) as f:
+            data = json.load(f)
+    except (OSError, ValueError, RuntimeError) as e:
+        ui.say("  (couldn't check the attempt with DRC: %s)" % (str(e).strip().splitlines() or ["?"])[-1])
+        return None
+    finally:
+        board.SetFileName(fn)
+    return routing_errors(board, data)
+
+
+def routing_errors(board, data):
+    """The error-severity violations in a DRC report (kicad-cli JSON) that involve router
+    copper: an unlocked track, arc or via on this board, matched by its uuid."""
+    routed = {t.m_Uuid.AsString() for t in board.GetTracks()
+              if not t.IsLocked() and t.GetClass() in ("PCB_TRACK", "PCB_VIA", "PCB_ARC")}
+    errs = []
+    for v in data.get("violations", []):
+        items = v.get("items", [])
+        if v.get("severity") != "error" or not any(i.get("uuid") in routed for i in items):
+            continue
+        errs.append({"type": v.get("type", "?"),
+                     "pos": [(i["pos"]["x"], i["pos"]["y"]) for i in items if "pos" in i],
+                     "nets": sorted(set(re.findall(r"\[([^\]]+)\]", " ".join(i.get("description", "") for i in items))))})
+    return errs
 
 
 def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=None, accept=0):
@@ -814,9 +913,13 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
     ripped = None
     in_place = False                          # finished by rip-up between rounds
     tried_in_place = False
+    # V3.1.1: one time budget for finishing in place, shared by the try between rounds and the
+    # one at the end, so a hard board can't spend it twice
+    finish_left = float(os.environ.get("KIPCB_RIPUP_SECONDS", "180"))
     while not done:
         if n and n % len(plan) == 0:          # a full round of strategies finished
             now = best[0][0] if best else None
+            score = best[0][:2] if best else None    # (unconnected, routing DRC errors)
             if now is not None and 0 < now <= int(os.environ.get("KIPCB_RIPUP_FROM", "6")) and not tried_in_place:
                 # a few connections short: finishing them in place is usually much faster than
                 # more whole-board attempts. If it doesn't work, the attempts carry on as before.
@@ -827,16 +930,19 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
                 pn.ImportSpecctraSES(board, best[1])
                 _dedupe_fanout(board)
                 heal_dangling(board)
+                t_fin = time.time()
                 ripped = rip_up_and_reroute(pn, board, jar, out, name, passes,
-                                            budget=int(os.environ.get("KIPCB_RIPUP_MID_SECONDS", "90")), skip=rip_skip)
+                                            budget=int(min(finish_left, float(os.environ.get("KIPCB_RIPUP_MID_SECONDS", "90")))),
+                                            skip=rip_skip)
+                finish_left -= time.time() - t_fin
                 if ripped[1] == 0:
                     in_place = True
                     break
                 ui.say("  not finished in place; more whole-board attempts")
-            if round_best is not None and now is not None and now >= round_best:
+            if round_best is not None and score is not None and score >= round_best:
                 ui.say("  no improvement over the last round; stopping here")
                 break
-            round_best = now
+            round_best = score
         left = timeout - (time.time() - t_route)
         cap = cap0 * (1 if n < 2 * len(plan) else 2 if n < 3 * len(plan) else 4)
         if left < 10 or n >= 6 * len(plan):
@@ -878,16 +984,23 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
             missing = board.GetConnectivity().GetUnconnectedCount(True)
             bottom = bottom_signal_length(board)
             secs = round(time.time() - t0)
-            ui.say("  attempt %d (%s, cap %ds): %d unconnected, %.0f mm on the bottom layer, %ds" % (
-                k + 1, learn.arm_label(arms[i]), cap, missing, bottom, secs))
+            # V3.1.1: a complete attempt is done only when it is DRC-clean too (Freerouting now
+            # and then hands back a complete result that breaks clearance)
+            t_drc = time.time()
+            errs = routing_drc(board, pdir, name, out) if missing == 0 else None
+            drc_n, drc_s = len(errs or []), round(time.time() - t_drc, 1)
+            ui.say("  attempt %d (%s, cap %ds): %d unconnected%s, %.0f mm on the bottom layer, %ds" % (
+                k + 1, learn.arm_label(arms[i]), cap, missing,
+                (", %d DRC error(s) (%s)" % (drc_n, ", ".join(sorted({e["type"] for e in errs})))) if drc_n else "",
+                bottom, secs))
             learn.record("route_attempt", features=features, arm=list(arms[i]), missing=missing,
-                         bottom_mm=round(bottom, 1), seconds=secs)
-            attempts.append({"strategy": learn.arm_label(arms[i]), "unconnected": missing,
-                             "bottom_mm": round(bottom, 1), "seconds": secs})
+                         drc_errors=drc_n, bottom_mm=round(bottom, 1), seconds=secs)
+            attempts.append({"strategy": learn.arm_label(arms[i]), "unconnected": missing, "drc_errors": drc_n,
+                             "drc_s": drc_s, "bottom_mm": round(bottom, 1), "seconds": secs})
             kept = ses_i
-            if best is None or (missing, bottom) < best[0]:
-                best = ((missing, bottom), ses_i, plan[i][0], arms[i])
-            if missing == 0:
+            if best is None or (missing, drc_n, bottom) < best[0]:
+                best = ((missing, drc_n, bottom), ses_i, plan[i][0], arms[i])
+            if missing == 0 and drc_n == 0:
                 done = True
     if best is None and not skipped:
         raise RuntimeError("no routing attempt produced a result (logs in %s)" % out)
@@ -899,7 +1012,9 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         _dedupe_fanout(board)
     healed = heal_dangling(board)
     board.BuildConnectivity()
+    reworked = in_place                       # copper changed since the attempt's DRC check
     if board.GetConnectivity().GetUnconnectedCount(True) and not skipped:
+        reworked = True
         # completion pass: the DSN export carries the existing tracks, so the
         # router keeps them and only has to finish the few missing connections
         ui.say("completion pass for %d missing connection(s)..." % board.GetConnectivity().GetUnconnectedCount(True))
@@ -915,17 +1030,30 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         healed += heal_dangling(board)
         board.BuildConnectivity()
         ui.say("after completion: %d unconnected" % board.GetConnectivity().GetUnconnectedCount(True))
-    if not in_place and board.GetConnectivity().GetUnconnectedCount(True) and not skipped and net_gaps(board, rip_skip):
+    if (not in_place and finish_left >= 20 and board.GetConnectivity().GetUnconnectedCount(True) and not skipped
+            and net_gaps(board, rip_skip)):
         # V3.1: tear up what blocks the last gaps and route those patches again
-        ripped = rip_up_and_reroute(pn, board, jar, out, name, passes,
-                                    budget=int(os.environ.get("KIPCB_RIPUP_SECONDS", "240")), skip=rip_skip)
+        ripped = rip_up_and_reroute(pn, board, jar, out, name, passes, budget=int(finish_left), skip=rip_skip)
         board.BuildConnectivity()
         if ripped[1] < ripped[0]:
             ui.say("rip-up and reroute: %d -> %d gaps off ground" % ripped)
+    fixed = None
+    if (best is not None and not skipped and (best[0][1] or reworked)
+            and not net_gaps(board, rip_skip)):
+        # V3.1.1: no attempt came back DRC-clean, or the board was finished after the attempts
+        # (in place, completion pass, rip-up): check it, and route the copper around each
+        # routing DRC error again
+        fixed = clear_violations(pn, board, jar, out, name, passes,
+                                 budget=int(os.environ.get("KIPCB_DRCFIX_SECONDS", "90")),
+                                 check=lambda: routing_drc(board, pdir, name, out), skip=rip_skip)
+        if fixed[0]:
+            ui.say("DRC fix: %d -> %d routing DRC error(s)" % fixed)
+        board.BuildConnectivity()
     set_power_width(base_w)   # tracks keep their routed width; the project keeps the intended class
     for f in glob.glob(os.path.join(out, "%s.attempt*" % name)):
         if best is None or f != best[1]:
             os.remove(f)
+    shutil.rmtree(os.path.join(out, "drc_check"), ignore_errors=True)
     ntracks = sum(1 for t in board.GetTracks() if t.GetClass() == "PCB_TRACK")
     nvias = sum(1 for t in board.GetTracks() if t.GetClass() == "PCB_VIA")
     ui.say("using best attempt: %d unconnected, %d track segments, %d vias%s" % (
@@ -949,7 +1077,8 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
     _write_route_json(pdir, {
         "seconds": round(time.time() - t_route), "parallel": batch, "attempts": attempts,
         "chosen": learn.arm_label(best[3]) if best else "kept from the last run",
-        "edit": keep is not None, "ripup": list(ripped) if ripped else None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
+        "edit": keep is not None, "ripup": list(ripped) if ripped else None,
+        "drc_fix": list(fixed) if fixed else None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
         "tracks": ntracks, "vias": nvias, "bottom_mm": round(bottom_signal_length(board), 1),
         "drc_ok": rc == 0})
     for p in rendermod.render(pdir, name, "review"):

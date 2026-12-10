@@ -181,8 +181,9 @@ def _similarity(f, g):
 
 def _reward(r):
     """1 for a complete, plane-friendly, quick route; lower for unrouted/bottom-heavy/slow."""
-    if r["missing"] > 0:
-        return max(0.0, 0.25 - 0.05 * r["missing"])
+    bad = r["missing"] + r.get("drc_errors", 0)      # V3.1.1: complete but not DRC-clean is not done
+    if bad > 0:
+        return max(0.0, 0.25 - 0.05 * bad)
     return 1.0 - min(r.get("bottom_mm", 0), 120) / 240.0 - min(r.get("seconds", 0), 300) / 1500.0
 
 
@@ -309,7 +310,7 @@ def status():
         for arm in ARMS:
             rs = [r for r in att if tuple(r["arm"]) == arm]
             if rs:
-                ok = sum(1 for r in rs if r["missing"] == 0)
+                ok = sum(1 for r in rs if r["missing"] == 0 and not r.get("drc_errors"))
                 print("    %-58s %2d/%-2d complete, avg reward %.2f" % (
                     arm_label(arm), ok, len(rs), sum(_reward(r) for r in rs) / len(rs)))
     hf = hard_footprints()

@@ -1,0 +1,56 @@
+{
+ "V3.0.1": [
+  {
+   "label": "v301_1",
+   "model": "claude-opus-5-5",
+   "calls": 10,
+   "tokens": 378223,
+   "cost": 0.5261,
+   "secs": 118
+  },
+  {
+   "label": "v301_2",
+   "model": "claude-opus-5-5",
+   "calls": 10,
+   "tokens": 325505,
+   "cost": 0.3496,
+   "secs": 123
+  }
+ ],
+ "V3.1": [
+  {
+   "label": "v31_1",
+   "model": "claude-opus-5-5",
+   "calls": 13,
+   "tokens": 566155,
+   "cost": 0.6479,
+   "secs": 165
+  },
+  {
+   "label": "v31_2",
+   "model": "claude-opus-5-5",
+   "calls": 11,
+   "tokens": 469123,
+   "cost": 0.4104,
+   "secs": 100
+  }
+ ],
+ "V3.1.1": [
+  {
+   "label": "v311_1",
+   "model": "claude-opus-5-5",
+   "calls": 5,
+   "tokens": 209626,
+   "cost": 0.4017,
+   "secs": 47
+  },
+  {
+   "label": "v311_2",
+   "model": "claude-opus-5-5",
+   "calls": 5,
+   "tokens": 186019,
+   "cost": 0.4251,
+   "secs": 45
+  }
+ ]
+}

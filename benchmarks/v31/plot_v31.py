@@ -1,5 +1,7 @@
-"""V3.0.1 vs V3.1 charts for the release notes: python3 plot_v31.py  ->  ../v31-routing.png
-Reads out/{v3.0.1,v3.1}-r{1,2,3}/results.json (release_bench.sh)."""
+"""Before/after routing charts for the release notes:
+  python3 plot_v31.py [old new]   (default v3.0.1 v3.1)  ->  ../<new>-routing.png (v3.1: ../v31-routing.png)
+Reads out/{old,new}-r{1,2,3}/results.json (release_bench.sh)."""
+import sys
 import glob, json, os, statistics as st
 import numpy as np
 import matplotlib
@@ -16,22 +18,25 @@ NAMES = {"esp32_car": "ESP32-S3 robot (50 parts)", "rp2040_logger": "RP2040 logg
 
 def runs(v):
     out = {}
-    for f in sorted(glob.glob(os.path.join(S, "out", v + "-r*", "results.json"))):
+    for f in sorted(glob.glob(os.path.join(S, "out", v + "-[rs]*", "results.json"))):
         for r in json.load(open(f)):
             out.setdefault(r["board"], []).append(r)
     return out
 
 
-old, new = runs("v3.0.1"), runs("v3.1")
+A, B = (sys.argv[1:3] if len(sys.argv) > 2 else ("v3.0.1", "v3.1"))
+LA, LB = A.upper(), B.upper()
+old, new = runs(A), runs(B)
 boards = [b for b in NAMES if b in old and b in new]
 plt.rcParams.update({"font.family": "Helvetica Neue", "font.size": 11, "text.color": INK, "axes.labelcolor": INK2,
                      "xtick.color": INK2, "ytick.color": INK2, "axes.edgecolor": GRID, "figure.facecolor": BG, "axes.facecolor": BG})
 fig, axs = plt.subplots(2, 1, figsize=(11, 8.2), gridspec_kw={"height_ratios": [1.1, 3]})
 fig.subplots_adjust(hspace=0.62, top=0.84, bottom=0.06, left=0.27, right=0.95)
-fig.text(0.04, 0.95, "Viaduct V3.0.1 vs V3.1", fontsize=20, fontweight="bold")
-fig.text(0.04, 0.925, "7 boards built and routed from scratch on the same Mac, one at a time. The two largest boards ran 3 times each.",
+fig.text(0.04, 0.95, "Viaduct %s vs %s" % (LA, LB), fontsize=20, fontweight="bold")
+fig.text(0.04, 0.925, "7 boards built and routed from scratch on the same Mac, one at a time. " + (
+         "Every board ran 3 times." if all(len(old[b]) == 3 and len(new[b]) == 3 for b in boards) else "The two largest boards ran 3 times each."),
          fontsize=10.5, color=INK2)
-fig.legend(handles=[Patch(color=OLD, label="V3.0.1"), Patch(color=NEW, label="V3.1")], loc="upper right",
+fig.legend(handles=[Patch(color=OLD, label=LA), Patch(color=NEW, label=LB)], loc="upper right",
            bbox_to_anchor=(0.96, 0.995), ncol=2, frameon=False, fontsize=11.5)
 
 
@@ -59,7 +64,7 @@ axs[0].set_xticks([0, 1, 2, 3])
 med = lambda d, b: round(st.median(r["wall"] for r in d[b]))
 panel(axs[1], "Time to a routed board", "Median wall time per board: build, checks and routing.",
       [med(old, b) for b in boards], [med(new, b) for b in boards], " s")
-out = os.path.join(S, "..", "v31-routing.png"); fig.savefig(out, dpi=150); print(os.path.abspath(out))
+out = os.path.join(S, "..", "v31-routing.png" if B == "v3.1" else B.replace(".", "") + "-routing.png"); fig.savefig(out, dpi=150); print(os.path.abspath(out))
 for b in boards:
     print("%-16s unrouted %s -> %s   wall %s -> %s   drc errors %s -> %s" % (
         b, [r.get("unrouted") for r in old[b]], [r.get("unrouted") for r in new[b]],

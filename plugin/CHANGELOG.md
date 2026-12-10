@@ -11,6 +11,17 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.1.1 - 2026-12-10
+
+**Viaduct 3.1.1: 62% fewer tokens per design than V3.1, and boards that come out DRC-clean**
+
+![Tokens per design: V3.0.1 352k, V3.1 518k, V3.1.1 198k](https://raw.githubusercontent.com/virajrungta/viaduct/main/benchmarks/v311-tokens.png)
+
+- **Fewer tokens per design: about 198k instead of 518k.** In real Claude Code sessions (Opus 5.5) designing the same ESP32-C3 board to manufacturing files, most of the tokens after the first build went on Claude shrinking the board it had just made: when asked for a board "as small as practical", it switched to compact spacing and rebuilt at smaller and smaller sizes, looking at the preview after each one. Auto-sizing already makes the board as small as it can while every part keeps its full spacing, so the design skill now takes the size the run picks and only mentions that a tighter board is possible. Each design now takes 5 tool calls instead of 12, costs $0.41 instead of $0.53, and finishes in about 45 s of session time instead of about 2 minutes, with parts keeping their spacing. Two sessions per version; the numbers are in `benchmarks/v31/token_results_v31.json`.
+- **Finishing the last connections has one time budget.** On a hard board, finishing in place could run twice (once between routing rounds and again at the end), which is how one 50-part board took 7.5 minutes in the V3.1 benchmark. Both now share a single 3-minute budget (`KIPCB_RIPUP_SECONDS`). Across 3 runs of every benchmark board, every board came out fully routed with no DRC errors, the same as V3.1; total times are about the same, since most of the time on the hardest boards is the router's own attempts.
+- **AMS1117 boards with an RP2040 pass preflight again.** On a 57 x 42 mm RP2040 logger the AMS1117 regulator went in after the LED and pull-ups, was squeezed into a corner and left its input capacitor 8.2 mm from VI. A chip that other parts are waiting to sit next to is now placed before loose parts. Two such chips no longer both add the extra room learned for their capacitors to the gap between them, which had put the RP2040 and the regulator 8.4 mm apart instead of 5.2 mm. A capacitor can also reach a pin at any of its pads (the SOT-223 tab is pin 2 too). The regulator now keeps its full spacing, its capacitors sit within 5 mm, and the board routes on 2 layers.
+- **A fully routed board is also a DRC-clean one.** The autorouter now and then hands back a complete result that breaks clearance rules, and Viaduct used to accept it as finished, so the board stopped at the manufacturing export with DRC errors (seen once on the `c3_blocks` example). Each complete routing attempt is now checked with KiCad's DRC before it counts as done. If it has errors, routing carries on with the next attempt and keeps the best clean one; if no attempt comes back clean, Viaduct reroutes just the traces around each error, the way it finishes the last few connections. The check takes about a second and runs only on complete attempts. All 7 benchmark boards finish fully routed with no DRC errors.
+
 ## V3.1 - 2026-12-09
 
 **Viaduct 3.1: boards finish routing themselves, and every board becomes a clip you can share**

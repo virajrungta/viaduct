@@ -201,6 +201,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.1.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1.1) | 2026-12-10 | Viaduct 3.1.1: 62% fewer tokens per design than V3.1, and boards that come out DRC-clean |
 | [V3.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1) | 2026-12-09 | Viaduct 3.1: boards finish routing themselves, and every board becomes a clip you can share |
 | [V3.0.1](https://github.com/virajrungta/viaduct/releases/tag/v3.0.1) | 2026-12-03 | The Claude-directory edition verifies the engine it downloads. |
 | [V3.0](https://github.com/virajrungta/viaduct/releases/tag/v3.0) | 2026-12-02 | Viaduct 3: 61% fewer tokens per board, edits in seconds, and boards that fix themselves |
