@@ -201,6 +201,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.1.3](https://github.com/virajrungta/viaduct/releases/tag/v3.1.3) | 2026-12-14 | The router no longer sends usage data. |
 | [V3.1.2](https://github.com/virajrungta/viaduct/releases/tag/v3.1.2) | 2026-12-10 | Releases stop on a failed plugin check. |
 | [V3.1.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1.1) | 2026-12-10 | Viaduct 3.1.1: 62% fewer tokens per design than V3.1, and boards that come out DRC-clean |
 | [V3.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1) | 2026-12-09 | Viaduct 3.1: boards finish routing themselves, and every board becomes a clip you can share |

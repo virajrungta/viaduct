@@ -314,7 +314,9 @@ def _prepare(pn, board, jar, dsn, ses, passes, timeout, bottom_cost=None, fanout
     cmd = ["java", "-Dapple.awt.UIElement=true", "-jar", jar, "-de", dsn, "-do", ses] + extra + ["-mp", str(passes),
            "--router.max_passes=%d" % passes,
            "--router.job_timeout=%02d:%02d:%02d" % (budget // 3600, budget % 3600 // 60, budget % 60),
-           "--gui.enabled=false"]
+           "--gui.enabled=false",
+           # Freerouting reports usage to its developers unless told not to; Viaduct sends nothing
+           "--usage_and_diagnostic_data.disable_analytics=true", "--profile.allow_telemetry=false"]
     return cmd, dsn[:-4] + ".log"
 
 

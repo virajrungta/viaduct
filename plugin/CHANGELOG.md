@@ -11,6 +11,10 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.1.3 - 2026-12-14
+
+- **The router no longer sends usage data.** Freerouting, the autorouter Viaduct runs, reports anonymous usage and diagnostics to its developers by default. Viaduct now turns that off on every run, so routing a board sends nothing anywhere. Routing results are unchanged.
+
 ## V3.1.2 - 2026-12-10
 
 - **Releases stop on a failed plugin check.** The release script ran `claude plugin validate` on the repo, the full plugin and the directory edition, but a failure didn't stop it, so a release could go out with a plugin that doesn't validate. Each check must now pass before anything is committed or pushed. The full plugin is allowed its one known warning (its tools live in `bin/`, which only matters for claude.ai's directory, where the lite edition is listed and passes with no warnings).
