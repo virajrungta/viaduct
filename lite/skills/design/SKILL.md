@@ -15,24 +15,24 @@ of truth: change the spec and rerun, never hand-edit generated `.kicad_*` files.
 
 This plugin drives `kipcb`, Viaduct's open-source KiCad engine (MIT,
 https://github.com/virajrungta/viaduct), which runs on the user's computer.
-Below, `kipcb` means `"$HOME/.viaduct/engine/3.1.3/plugin/bin/kipcb"`; always call
+Below, `kipcb` means `"$HOME/.viaduct/engine/3.2/plugin/bin/kipcb"`; always call
 it by that full path. Before the first kipcb command in a session:
 
-1. Check it's there: `test -x "$HOME/.viaduct/engine/3.1.3/plugin/bin/kipcb" && echo installed`
-2. If it isn't, tell the user Viaduct needs its engine: release V3.1.3 of the
+1. Check it's there: `test -x "$HOME/.viaduct/engine/3.2/plugin/bin/kipcb" && echo installed`
+2. If it isn't, tell the user Viaduct needs its engine: release V3.2 of the
    open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
-   `~/.viaduct/engine/3.1.3`. Ask with AskUserQuestion before downloading. If they
-   agree, run these commands. The download is pinned to release V3.1.3 and to its
+   `~/.viaduct/engine/3.2`. Ask with AskUserQuestion before downloading. If they
+   agree, run these commands. The download is pinned to release V3.2 and to its
    SHA-256 checksum, and it's unpacked only if the checksum matches:
 
    ```bash
-   mkdir -p "$HOME/.viaduct/engine/3.1.3"
-   curl -fsSL -o "$HOME/.viaduct/engine/v3.1.3.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.1.3/viaduct-engine-v3.1.3.tar.gz
-   test "$( (sha256sum "$HOME/.viaduct/engine/v3.1.3.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.1.3.tar.gz") | cut -d' ' -f1)" = "bb34b74db68c78f1f71157a37d9670935b8d14fd4bdd3185f4a3e25a49056d44" && tar -xzf "$HOME/.viaduct/engine/v3.1.3.tar.gz" -C "$HOME/.viaduct/engine/3.1.3" --strip-components=1 && echo verified
+   mkdir -p "$HOME/.viaduct/engine/3.2"
+   curl -fsSL -o "$HOME/.viaduct/engine/v3.2.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.2/viaduct-engine-v3.2.tar.gz
+   test "$( (sha256sum "$HOME/.viaduct/engine/v3.2.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.2.tar.gz") | cut -d' ' -f1)" = "993b863dc1af63345eadd82e650cbdfbd91a283760fc720a8faf8a7bb0543852" && tar -xzf "$HOME/.viaduct/engine/v3.2.tar.gz" -C "$HOME/.viaduct/engine/3.2" --strip-components=1 && echo verified
    ```
 
    If the last command doesn't print `verified`, the checksum didn't match: delete
-   `~/.viaduct/engine/v3.1.3.tar.gz` and the empty `~/.viaduct/engine/3.1.3` folder, don't
+   `~/.viaduct/engine/v3.2.tar.gz` and the empty `~/.viaduct/engine/3.2` folder, don't
    run anything from the download, and tell the user to reinstall Viaduct from its
    GitHub page.
 
@@ -228,7 +228,7 @@ debugging one stage.
   afterwards with `compact` spacing or a smaller W×H and rerun; mention in the
   hand-off that a tighter board is possible if the user wants one. Set a size
   only when the user gives real dimensions (an enclosure, a W×H).
-- **Report**: every *Blocking* item must be fixed; a noise FAIL is blocking.
+- **Report**: every *Blocking* item must be fixed; a Viaduct DRC FAIL is blocking.
   *Check* items and non-blocking preflight warnings go into the hand-off as they
   are: don't research or fix them unless the user asked for that (each extra
   look-up and rerun costs the user usage). Silkscreen warnings are cosmetic.

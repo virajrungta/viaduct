@@ -197,7 +197,7 @@ debugging one stage.
   afterwards with `compact` spacing or a smaller W×H and rerun; mention in the
   hand-off that a tighter board is possible if the user wants one. Set a size
   only when the user gives real dimensions (an enclosure, a W×H).
-- **Report**: every *Blocking* item must be fixed; a noise FAIL is blocking.
+- **Report**: every *Blocking* item must be fixed; a Viaduct DRC FAIL is blocking.
   *Check* items and non-blocking preflight warnings go into the hand-off as they
   are: don't research or fix them unless the user asked for that (each extra
   look-up and rerun costs the user usage). Silkscreen warnings are cosmetic.

@@ -127,7 +127,10 @@ class Placer(object):
             # footprints that sat at unrouted connections, which every 0402/0603 cap soon
             # does) counts once for the pair, not doubled into the gap. Doubled, an RP2040's
             # DVDD cap had to keep 2.6 mm off the QFN and ended 9.9 mm from its pin.
-            return 2 * min(p.margin - p.learned, q.margin - q.learned) + max(p.learned, q.learned)
+            # V3.2: so does a bonus (room a part keeps at its pins for its own helpers): it isn't
+            # needed between a helper and its host. Counted, an RP2040's 12 MHz crystal (which
+            # keeps room for its load caps) had to stay 7 mm off the chip and ended 11.6 mm from XIN.
+            return 2 * min(p.margin - p.learned - p.bonus, q.margin - q.learned - q.bonus) + max(p.learned, q.learned)
         # spreading parts out to use a roomy board must not push apart the helpers of one
         # chip (its decoupling ring): on a larger board the cap for a pin next to another
         # cap's pin lost its slot and ended up 7 mm away. They keep their normal spacing.
@@ -486,7 +489,14 @@ class Placer(object):
                 # parts nobody waits for: wired only to rails, an AMS1117 scored no links, went
                 # in after the LED and pull-ups, didn't fit and left its input cap 8 mm out
                 host = 1 if p.ref in hosts else 0
-                return (-blocked, inductor, decoupling, near_ready, host, links, p.npads)
+                # V3.2: a crystal at its chip's clock pins goes right after the decoupling caps,
+                # before resistors and pull-ups: ranked with them, the RP2040's 12 MHz crystal
+                # found pins 20/21 taken and ended 11.6 mm out (a long XIN trace picks up noise
+                # and can stop the oscillator starting)
+                xtal = lambda r: bool(r) and r[:1] in ("Y", "X") and r[1:2].isdigit()
+                # ...and its load caps straight after it, while the room beside it is free
+                crystal = 1 if tgt and (xtal(p.ref) or xtal(p.near_ref)) else 0
+                return (-blocked, inductor, decoupling, crystal, near_ready, host, links, p.npads)
             nxt = max(remaining, key=score)
             remaining.remove(nxt)
             if not self._place_free(nxt, step) and not self._place_tighter(nxt, step):

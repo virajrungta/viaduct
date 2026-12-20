@@ -43,7 +43,7 @@ exist, with the reason and the source (datasheet, app note, real boards).
 Look at what was shared, use the tools that fit it, then report.
 
 **KiCad project** (directory, `.kicad_pro`, `.kicad_pcb`, `.kicad_sch`), in one Bash call where possible:
-- `kipcb erc <dir>; kipcb drc <dir>; kipcb noise -q <dir>`
+- `kipcb erc <dir>; kipcb drc <dir>; kipcb vdrc -q <dir>`
 - `kipcb inspect <dir>`: compares the schematic with how real open-source
   designs wire each chip (a decoupling cap or pull-up most designs have and
   this one doesn't, a pin left open that designs connect, unusual values), and

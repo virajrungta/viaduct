@@ -53,20 +53,27 @@ coverage routes comfortably on 2 layers.
 routed nets on a small board, RF or high-speed signals that need a solid
 reference plane, or boards where the 2-layer route looks like spaghetti.
 
-## Noise: what `kipcb noise` checks
+## Viaduct DRC: what `kipcb vdrc` checks
 
-| check | pass criteria | typical fix |
+KiCad's DRC says whether a board can be made; Viaduct DRC says whether it will work well.
+It runs after every route (`reports/viaduct_drc.json`, one line in the report:
+`Viaduct DRC (VDRC-1) 10/12 rules pass, 2 warn`). `kipcb vdrc --rules` lists the rules.
+Rule ids are stable; new rules get new ids and the protocol version (VDRC-n) goes up.
+
+| rule | holds the board to | typical fix |
 |---|---|---|
-| decoupling | each IC supply pin has a cap to ground ≤ 2.5 mm pad-to-pad (fail > 5 mm or none) | `near` on the exact pin; one small cap per pin; bulk cap `near` the small one |
-| ground plane | pours ≥ 80% of board on bottom, not split into islands | more room, fewer bottom routes, 4 layers |
-| bottom-layer routing | < 15 mm of signal on the bottom of 2-layer boards | spread parts, rotate ICs so pins face partners |
-| stitching | ≥ 0.4 ground vias per cm² | automatic; larger boards may need `kipcb route` again after changes |
-| noisy nets (clocks, SW nodes, PWM, USB) | short (< 60 mm), ≥ 1 mm from the board edge, ≤ 2 vias | place source and load together, keep off the edges |
-| crosstalk | sensitive nets (ADC, SENSE, FB, op-amp inputs) not run > 2 mm within 0.5 mm of noisy nets | `away_from`, separate groups, ground between |
-| crystal | crystal ≤ 6 mm from the MCU, load caps ≤ 4 mm, no other signals routed under it | `near` hints, keep the crystal area clear |
-| switcher loop | inductor ≤ 4 mm from the SW/LX pin | `near` on the SW pin |
-| diff pairs (USB D+/D−, *_P/*_N) | length mismatch ≤ 2 mm, equal via count | keep the connector and MCU close and aligned |
-| power width | supply tracks ≥ 0.4 mm | more room around fine-pitch pins, a `net_class`, or widen by hand |
+| VD-PWR-01 power width | narrowest power track carries its rail current (IPC-2221, 10 °C, 1.5x) and is ≥ 0.3 mm; routing widens power tracks where there is room | `current_ma` on the main loads, more room, a `net_class` |
+| VD-PWR-02 decoupling | each IC supply pin has a cap to ground ≤ 2.5 mm pad-to-pad (fail > 5 mm or none) | `near` on the exact pin; one small cap per pin; bulk cap `near` the small one |
+| VD-PWR-03 switching loop | inductor ≤ 4 mm from the SW/LX pin | `near` on the SW pin |
+| VD-CLK-01 crystal | crystal ≤ 6 mm from its chip's clock pins, load caps ≤ 5 mm from it | `near` hints, room on that side of the chip |
+| VD-CLK-02 under the crystal | no other signal routed under it | keep the crystal area clear |
+| VD-GND-01 pour coverage | ground pour ≥ 80% of the bottom layer (fail < 60%) | more room, fewer bottom routes, 4 layers |
+| VD-GND-02 bottom layer | < 15 mm of signal on the bottom of 2-layer boards | spread parts, rotate ICs so pins face partners |
+| VD-GND-03 stitching | ≥ 0.4 ground vias per cm² | automatic |
+| VD-SIG-01 noisy nets (clocks, SW nodes, PWM, USB) | < 60 mm, ≥ 1 mm from the edge, ≤ 2 vias (4 for Full-Speed USB) | place source and load together, keep off the edges |
+| VD-SIG-02 crosstalk | sensitive nets not run > 2 mm within 0.5 mm of noisy ones | `away_from`, separate groups, ground between |
+| VD-SIG-03 diff pairs | mismatch ≤ 2 mm, equal vias (Full-Speed USB exempt) | keep the connector and chip close and aligned |
+| VD-MEC-01 connector edge | USB, barrel, SD, terminal-block and JST connectors reach the board edge | `"edge"` on the connector |
 
 Net roles are guessed from net and pin names. Override them with `net_roles` in the spec.
 

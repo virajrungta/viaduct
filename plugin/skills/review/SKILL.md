@@ -13,7 +13,7 @@ hand. `kipcb` is on PATH (fallback `${CLAUDE_PLUGIN_ROOT}/bin/kipcb`).
 
 1. Find the project: the argument, else the `.kicad_pro` in the current tree (ask if there are several).
 2. Gather in as few calls as possible:
-   - `kipcb erc <dir>; kipcb drc <dir>; kipcb noise -q <dir>` in one Bash call
+   - `kipcb erc <dir>; kipcb drc <dir>; kipcb vdrc -q <dir>` in one Bash call
      (`-q` prints only problems; DRC includes schematic ↔ board parity)
    - `kipcb netlist <dir>` for the parts list and every net with pin functions
    - `kipcb inspect <dir>`: each chip's wiring against real open-source designs

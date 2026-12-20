@@ -37,7 +37,7 @@ Claude then:
 2. **Picks real parts**: verified building blocks (USB-C, regulators, LiPo charging, ESP32, RP2040, ATmega, LEDs, buttons, sensors) and parts with live JLCPCB stock and prices.
 3. **Draws the schematic** from each chip's datasheet and checks every pin.
 4. **Lays out the board**: connectors flush to their edges, decoupling capacitors at their pins, noisy parts kept apart. It looks at its own renders and fixes what it sees.
-5. **Routes it** (2, 4 or 6 layers) with ground pours, then runs ERC, DRC, electrical and noise checks.
+5. **Routes it** (2, 4 or 6 layers) with ground pours, then runs ERC, KiCad DRC and Viaduct DRC, its own checks for power widths, decoupling, crystals, the ground plane and noise.
 6. **Hands you the files** a manufacturer needs: Gerbers, drill, BOM and pick-and-place, plus a cost estimate.
 
 Everything is a normal **KiCad 9 project** you can open and edit at any point.
@@ -132,7 +132,7 @@ plugin/bin/kipcb run plugin/examples/c3_sensor.json
 ```text
 READY TO ORDER: ESP32-C3 sensor node
 Board     58 x 43 mm, 2 layers, 20 parts, 14 nets
-Checks    ERC ok, DRC ok, parity ok, noise 13 pass / 3 warn / 0 fail
+Checks    ERC ok, DRC ok, parity ok, Viaduct DRC (VDRC-1) 10/11 rules pass, 1 warn
 Power     U1 (AMS1117-3.3) 5V->3.3V at 363 mA dissipates 0.62 W; SOT-223 handles about 1.0 W
 Fab       fab/c3_sensor-gerbers.zip, fab/c3_sensor-bom.csv, fab/c3_sensor-cpl.csv
 Time      check 0s, build 10s, route 7s, fab 2s (total 19s)
@@ -190,7 +190,7 @@ design before ordering boards.**
 | [CLI reference](plugin/docs/cli.md) | Every `kipcb` command and environment variable |
 | [Design spec format](plugin/skills/design/references/spec-format.md) | The JSON spec: parts, nets, placement hints, custom parts |
 | [Circuit patterns](plugin/skills/design/references/circuit-patterns.md) | Proven sub-circuits and values Claude follows |
-| [Layout and noise guidelines](plugin/skills/design/references/layout-guidelines.md) | Placement, routing and noise-check criteria |
+| [Layout and Viaduct DRC guidelines](plugin/skills/design/references/layout-guidelines.md) | Placement, routing and the Viaduct DRC rules |
 | [Manufacturing](plugin/skills/design/references/manufacturing.md) | Fab rules, JLCPCB assembly and the ordering checklist |
 | [Troubleshooting](plugin/docs/troubleshooting.md) | Common problems and fixes |
 
@@ -201,6 +201,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.2](https://github.com/virajrungta/viaduct/releases/tag/v3.2) | 2026-12-19 | Viaduct 3.2: Viaduct DRC, a check for boards that work well, not just boards that can be made |
 | [V3.1.3](https://github.com/virajrungta/viaduct/releases/tag/v3.1.3) | 2026-12-14 | The router no longer sends usage data. |
 | [V3.1.2](https://github.com/virajrungta/viaduct/releases/tag/v3.1.2) | 2026-12-10 | Releases stop on a failed plugin check. |
 | [V3.1.1](https://github.com/virajrungta/viaduct/releases/tag/v3.1.1) | 2026-12-10 | Viaduct 3.1.1: 62% fewer tokens per design than V3.1, and boards that come out DRC-clean |

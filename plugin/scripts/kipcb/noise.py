@@ -45,8 +45,10 @@ class Report(object):
     def __init__(self):
         self.items = []
 
-    def add(self, check, level, msg):
-        self.items.append({"check": check, "level": level, "message": msg})
+    def add(self, check, level, msg, rule=None):
+        from .vdrc import CHECK_RULE
+        self.items.append({"check": check, "level": level, "message": msg,
+                           "rule": rule or CHECK_RULE.get(check)})
 
     def count(self, level):
         return sum(1 for i in self.items if i["level"] == level)
@@ -113,6 +115,11 @@ def check(pdir, name, board=None):
         pn_list = spec.get("power_nets", [])
         pn_list = pn_list.split() if isinstance(pn_list, str) else pn_list
     power_nets = set(_n(x) for x in pn_list)
+    # a supply rail is decoupled at every pin: not a sensitive (or noisy) signal for crosstalk,
+    # unless the spec says so (a VREF named in net_roles)
+    for n in list(roles):
+        if _n(n) in power_nets and _n(n) not in overrides:
+            del roles[n]
 
     board_box = board.GetBoardEdgesBoundingBox()
 
@@ -139,9 +146,9 @@ def check(pdir, name, board=None):
         label = "%s.%s (%s, net %s)" % (ref, pad.GetNumber(), pad.GetPinFunction() or "power", _n(net))
         if best is None:
             rep.add("decoupling", FAIL, "%s has no decoupling capacitor to %s" % (label, _n(gnd or "GND")))
-        elif best[0] > 5:
+        elif round(best[0], 1) > 5:
             rep.add("decoupling", FAIL, "%s: nearest decoupling cap %s is %.1f mm pad-to-pad (aim for < 2.5 mm)" % (label, best[1], best[0]))
-        elif best[0] > 2.5:
+        elif round(best[0], 1) > 2.5:
             rep.add("decoupling", WARN, "%s: decoupling cap %s is %.1f mm pad-to-pad (aim for < 2.5 mm)" % (label, best[1], best[0]))
         else:
             rep.add("decoupling", PASS, "%s: %s %.1f mm pad-to-pad" % (label, best[1], best[0]))
@@ -159,18 +166,18 @@ def check(pdir, name, board=None):
             d = min(_dist(pad.GetPosition(), p.GetPosition()) for p in fp.Pads() if p.GetNetname() == pad.GetNetname())
             if oref.rstrip("0123456789") in ("U", "IC") and d > 6:
                 far.append("%s.%s %.1f mm" % (oref, pad.GetNumber(), d))
-            if oref.rstrip("0123456789") == "C" and d > 4:
+            if oref.rstrip("0123456789") == "C" and d > 5:
                 far.append("load cap %s %.1f mm" % (oref, d))
         bb = fp.GetBoundingBox(False)
         intruders = sorted({_n(t.GetNetname()) for t in tracks
                             if t.GetNetname() not in xnets and t.GetNetname() != gnd and
                             (bb.Contains(t.GetStart()) or bb.Contains(t.GetEnd()))})
-        msg = []
-        if far:
-            msg.append("too far: " + ", ".join(far))
-        if intruders:
-            msg.append("other signals routed under it: " + ", ".join(intruders))
-        rep.add("crystal", WARN if msg else PASS, "%s %s" % (ref, "; ".join(msg) if msg else "compact, nothing routed underneath"))
+        rep.add("crystal", WARN if far else PASS, "%s %s" % (ref, ("too far: " + ", ".join(far)) if far else
+                                                            "sits at its chip with its load caps"), rule="VD-CLK-01")
+        if tracks:
+            rep.add("crystal", WARN if intruders else PASS, "%s %s" % (
+                ref, ("other signals routed under it: " + ", ".join(intruders)) if intruders else
+                "nothing else routed underneath"), rule="VD-CLK-02")
 
     # ---- 6. switching regulator loop (inductor at the SW/LX pin)
     for ref, fp in sorted(fps.items()):
@@ -195,10 +202,12 @@ def check(pdir, name, board=None):
     board_area = outline.Area() / 1e12 if outline.OutlineCount() else \
         board_box.GetWidth() * board_box.GetHeight() / 1e12
     zones = [board.GetArea(i) for i in range(board.GetAreaCount())]
+    from .vdrc import REAL as vdrc_real
+    area_cm2_b = board_area / 100.0
     gzones = [z for z in zones if gnd and z.GetNetname() == gnd and not z.GetIsRuleArea()]
     if not gzones:
         rep.add("ground plane", WARN, "no %s copper pour: add one (board.ground_pour) for a low-impedance return path"
-                % _n(gnd or "GND"))
+                % _n(gnd or "GND"), rule="VD-GND-01")
     for z in gzones:
         for layer in z.GetLayerSet().CuStack():
             fill = z.GetFilledPolysList(layer)
@@ -207,19 +216,27 @@ def check(pdir, name, board=None):
             islands = fill.OutlineCount() if fill else 0
             lname = board.GetLayerName(layer)
             bottom = layer == pn.B_Cu
-            if bottom and cover < 60:
+            # calibrated on real routed 2-layer boards with a bottom pour (vdrc.REAL): warn
+            # below the median board, fail below 9 in 10 of them
+            cover = round(cover)              # judged as shown
+            if bottom and cover < vdrc_real["bottom_pour_p10"]:
                 lvl = FAIL
-            elif (bottom and cover < 80) or cover < 50:
+            elif (bottom and cover < vdrc_real["bottom_pour_p50"]) or cover < 40:
                 lvl = WARN
             else:
                 lvl = PASS
             rep.add("ground plane", lvl, "%s pour covers %.0f%% of the board%s" % (
-                lname, cover, (", split into %d islands" % islands) if islands > 1 else ""))
+                lname, cover, (", split into %d islands" % islands) if islands > 1 else ""), rule="VD-GND-01")
     bsig = sum(t.GetLength() for t in tracks if t.GetLayer() == pn.B_Cu and t.GetNetname() != gnd) / 1e6
-    if board.GetCopperLayerCount() == 2:
-        lvl = PASS if bsig < 15 else WARN
-        rep.add("ground plane", lvl, "%.0f mm of signal track on the bottom layer%s" % (
-            bsig, "" if lvl == PASS else ": each cut forces return currents around it; move routes to the top or use 4 layers"))
+    if board.GetCopperLayerCount() == 2 and area_cm2_b > 0:
+        # per cm², against real routed 2-layer boards: more than the median board warns
+        dens = bsig / area_cm2_b
+        med = vdrc_real["bottom_mm_per_cm2_p50"]
+        lvl = PASS if dens <= med else WARN
+        rep.add("ground plane", lvl, "%.0f mm of signal track on the bottom layer (%.1f mm per cm²; the median real "
+                "2-layer board has %.1f)%s" % (bsig, dens, med, "" if lvl == PASS else
+                ": each cut forces return currents around it; move routes to the top or use 4 layers"),
+            rule="VD-GND-02")
     area_cm2 = board_area / 100.0
     gvias = [v for v in vias if v.GetNetname() == gnd]
     if gzones and len(zones) and area_cm2 > 0:
@@ -238,6 +255,8 @@ def check(pdir, name, board=None):
         return min(g) / 1e6
 
     # ---- 3. noisy nets: length, edges, vias
+    usb_hs = any(USB_HS_PART.search((fp.GetValue() or "") + " " + str(fp.GetFPID().GetLibItemName()))
+                 for fp in fps.values())
     for n, role in sorted(roles.items()):
         if role != "noisy":
             continue
@@ -252,7 +271,9 @@ def check(pdir, name, board=None):
             problems.append("long (%.0f mm)" % length)
         if near_edge < 1.0:
             problems.append("runs %.1f mm from the board edge (radiates)" % near_edge)
-        if nv > 2:
+        # Full-Speed USB (12 Mbit/s) doesn't mind a few vias; clocks and high-speed lines do
+        max_vias = 4 if USB_PAIR.search(_n(n)) and not usb_hs else 2
+        if nv > max_vias:
             problems.append("%d vias" % nv)
         rep.add("noisy nets", WARN if problems else PASS, "%s: %.0f mm, %d vias%s" % (
             _n(n), length, nv, (" -- " + "; ".join(problems)) if problems else ""))
@@ -314,37 +335,86 @@ def check(pdir, name, board=None):
                 base, partner_name, la, lb, (" -- " + "; ".join(probs)) if probs else ""))
             break
 
-    # ---- 8. power track width
+    # ---- 8. power track width (VD-PWR-01): the supply trunk (branches to pull-ups, LEDs and caps
+    # trimmed off) must carry the rail's current (IPC-2221) and drop under 2% of the rail voltage.
+    # Short necks into a pad (< 1 mm) and PowerFine stubs at fine-pitch pins are left out of the
+    # narrowest width: narrowing right at a small pad is normal practice.
+    from .vdrc import ipc_width_mm, power_trunk, drop_mv
+    rail_ma = {_n(k): v for k, v in (built.get("rail_ma") or {}).items()}
+    rail_v = {_n(k): v for k, v in (built.get("rail_v") or {}).items()}
     for n in nets:
         if _n(n) not in power_nets or n == gnd:
             continue
-        ts = net_tracks(n)
+        trunk = power_trunk(board, n, tracks)
+        ts = [t for t in trunk if t.GetNetClassName() != "PowerFine" and t.GetLength() >= mm(1.0)]
         if not ts:
             continue
         w = min(t.GetWidth() for t in ts) / 1e6
-        if any(t.GetNetClassName() == "PowerFine" for t in ts):
-            rep.add("power width", PASS, "%s narrowed to %.2f mm to reach fine-pitch pins; fine for "
-                    "a few hundred mA" % (_n(n), w))
-            continue
-        rep.add("power width", PASS if w >= 0.4 else WARN, "%s narrowest track %.2f mm%s" % (
-            _n(n), w, "" if w >= 0.4 else ": thin supply traces add resistance and noise; widen where current flows"))
+        ma, volts = rail_ma.get(_n(n)), rail_v.get(_n(n))
+        need = ipc_width_mm(1.5 * ma / 1000.0) if ma else 0.0
+        drop = drop_mv(trunk, ma, board, n) if ma else None
+        limit = 0.02 * volts * 1000 if volts else 50.0
+        head = "%s supply trunk: narrowest %.2f mm" % (_n(n), w)
+        if need and w + 1e-6 < need:
+            rep.add("power width", FAIL, "%s, but about %.0f mA needs %.2f mm (IPC-2221, 10 °C rise, 1.5x margin)"
+                    % (head, ma, need))
+        elif drop is not None and drop > limit:
+            rep.add("power width", WARN, "%s; up to %.0f mV drop at about %.0f mA (over %s): widen it or give it "
+                    "more room" % (head, drop, ma, ("2%% of %gV" % volts) if volts else "50 mV"))
+        elif ma:
+            rep.add("power width", PASS, "%s, up to %.0f mV drop at about %.0f mA" % (head, drop, ma))
+        else:
+            rep.add("power width", PASS, "%s (add current_ma to the main loads to check it against their "
+                    "current)" % head)
+
+    # ---- 9. cable connectors at the board edge (VD-MEC-01)
+    _connector_edge(board, fps, rep)
 
     return rep
 
 
+CABLE_FP = re.compile(r"USB|BarrelJack|Barrel_Jack|DC_?Jack|RJ45|RJ11|Ethernet|HDMI|AudioJack|Jack_3\.5|"
+                      r"SD_?Card|microSD|JST_PH|JST_XH|JST_SH|Molex_PicoBlade|TerminalBlock", re.I)
+
+
+def _connector_edge(board, fps, rep, reach=1.0):
+    """A connector a cable plugs into must reach the board edge: one placed inside the board
+    can't take a plug (USB, barrel jacks, SD cards) or a cable fouls the parts beside it."""
+    edge = board.GetBoardEdgesBoundingBox()
+    if edge.GetWidth() <= 0:
+        return
+    for ref, fp in sorted(fps.items()):
+        if ref.rstrip("0123456789") not in ("J", "P", "CN", "USB"):
+            continue
+        lib = str(fp.GetFPID().GetLibItemName())
+        if not CABLE_FP.search(lib) or "Header" in lib:
+            continue
+        bb = fp.GetBoundingBox(False)       # courtyard and body, not the text
+        gap = min(bb.GetLeft() - edge.GetLeft(), edge.GetRight() - bb.GetRight(),
+                  bb.GetTop() - edge.GetTop(), edge.GetBottom() - bb.GetBottom()) / 1e6
+        rep.add("connector edge", PASS if gap <= reach else WARN,
+                "%s (%s) %s" % (ref, lib, "reaches the board edge" if gap <= reach else
+                                "sits %.1f mm inside the board edge: a plug or cable can't reach it "
+                                "(place it with \"edge\")" % gap))
+
+
 def run(pdir, name, board=None, quiet=False, save=True, rep=None):
     """Print (and save) the noise checks; pass rep= to reuse a check already done."""
+    from . import vdrc
     rep = rep if rep is not None else check(pdir, name, board)
     if save:
         from . import paths
         out = paths.reports(pdir)
         with open(os.path.join(out, "noise.json"), "w") as f:
             json.dump(rep.items, f, indent=1)
-    fails, warns = rep.count(FAIL), rep.count(WARN)
-    ui.say("NOISE CHECK: %d fail, %d warn, %d pass" % (fails, warns, rep.count(PASS)))
+        res = vdrc.save(pdir, rep.items)
+    else:
+        res = vdrc.result(rep.items)
+    fails = rep.count(FAIL)
+    ui.say(vdrc.headline(res))
     order = {FAIL: 0, WARN: 1, PASS: 2}
-    for it in sorted(rep.items, key=lambda i: (order[i["level"]], i["check"])):
+    for it in sorted(rep.items, key=lambda i: (order[i["level"]], i.get("rule") or "", i["check"])):
         if quiet and it["level"] == PASS:
             continue
-        ui.say("  %-4s %-13s %s" % (it["level"], it["check"], it["message"]))
+        ui.say("  %-4s %-9s %s" % (it["level"], it.get("rule") or "-", it["message"]))
     return 1 if fails else 0

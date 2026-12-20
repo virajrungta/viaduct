@@ -2,6 +2,7 @@
 
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -495,6 +496,70 @@ def heal_dangling(board, max_gap=1.5):
                 healed += 1
                 break
     return healed
+
+
+def widen_power(board, nets, target, floor=0.3, step=0.05):
+    """V3.2: grow power tracks back to the Power class width where there is room.
+
+    Routing attempts that route power at signal width (to finish a crowded board) leave every
+    power trace at 0.25 mm. Each power segment narrower than `target` (mm) is widened to the
+    widest of target, target - step, ... down to `floor` that keeps clearance to every other
+    net's copper on its layer and to the board edge. Short necks into a fine-pitch pad stay
+    narrow on their own: widening them would touch the neighbouring pads. Returns
+    [(track, old width)] so the caller can undo it."""
+    pn = pcbnew()
+    ns = board.GetDesignSettings().m_NetSettings
+    clr = ns.GetDefaultNetclass().GetClearance() + mm(0.01)
+    edge_clr = board.GetDesignSettings().m_CopperEdgeClearance + mm(0.01)
+    edge = board.GetBoardEdgesBoundingBox()
+    tracks = [t for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"]
+    vias = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
+    pads = [p for fp in board.GetFootprints() for p in fp.Pads()]
+    want = [t for t in tracks if t.GetNetname() in nets and t.GetNetClassName() not in ("PowerFine", "Fine")
+            and t.GetWidth() < mm(target) - 1000]
+    widths = []
+    w = target
+    while w >= floor - 1e-9:
+        widths.append(mm(round(w, 3)))
+        w -= step
+
+    def near(item, x0, y0, x1, y1):
+        bb = item.GetBoundingBox()
+        return not (bb.GetRight() < x0 or bb.GetX() > x1 or bb.GetBottom() < y0 or bb.GetY() > y1)
+
+    def fits(t, width):
+        a, b = t.GetStart(), t.GetEnd()
+        half = width // 2
+        for p in (a, b):              # copper-to-edge clearance (the outline's box; boards are rectangles)
+            if min(p.x - edge.GetLeft(), edge.GetRight() - p.x, p.y - edge.GetTop(), edge.GetBottom() - p.y) < half + edge_clr:
+                return False
+        reach = int(clr + half)
+        x0, x1 = min(a.x, b.x) - reach, max(a.x, b.x) + reach
+        y0, y1 = min(a.y, b.y) - reach, max(a.y, b.y) + reach
+        net, layer = t.GetNetCode(), t.GetLayer()
+        others = [p for p in pads if p.GetNetCode() != net and p.IsOnLayer(layer) and near(p, x0, y0, x1, y1)]
+        others += [o for o in tracks if o.GetNetCode() != net and o.GetLayer() == layer and near(o, x0, y0, x1, y1)]
+        others += [v for v in vias if v.GetNetCode() != net and near(v, x0, y0, x1, y1)]
+        if not others:
+            return True
+        steps = max(2, int(math.hypot(b.x - a.x, b.y - a.y) / mm(0.05)))
+        for i in range(steps + 1):
+            q = pn.VECTOR2I(int(a.x + (b.x - a.x) * i / steps), int(a.y + (b.y - a.y) * i / steps))
+            for o in others:
+                if o.HitTest(q, reach):
+                    return False
+        return True
+
+    changed = []
+    for t in sorted(want, key=lambda t: -t.GetLength()):      # long runs first: they matter most
+        for wd in widths:
+            if wd <= t.GetWidth():
+                break
+            if fits(t, wd):
+                changed.append((t, t.GetWidth()))
+                t.SetWidth(wd)
+                break
+    return changed
 
 
 def net_gaps(board, skip=()):
@@ -1052,6 +1117,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
             ui.say("DRC fix: %d -> %d routing DRC error(s)" % fixed)
         board.BuildConnectivity()
     set_power_width(base_w)   # tracks keep their routed width; the project keeps the intended class
+    widened = _widen_checked(pn, board, pdir, name, out, base_w) if base_w and not skipped else None
     for f in glob.glob(os.path.join(out, "%s.attempt*" % name)):
         if best is None or f != best[1]:
             os.remove(f)
@@ -1080,7 +1146,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         "seconds": round(time.time() - t_route), "parallel": batch, "attempts": attempts,
         "chosen": learn.arm_label(best[3]) if best else "kept from the last run",
         "edit": keep is not None, "ripup": list(ripped) if ripped else None,
-        "drc_fix": list(fixed) if fixed else None, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
+        "drc_fix": list(fixed) if fixed else None, "widened": widened, "unconnected": board.GetConnectivity().GetUnconnectedCount(True),
         "tracks": ntracks, "vias": nvias, "bottom_mm": round(bottom_signal_length(board), 1),
         "drc_ok": rc == 0})
     for p in rendermod.render(pdir, name, "review"):
@@ -1092,6 +1158,50 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         ui.say("\nFix remaining DRC issues (adjust placement/rules and re-run build + route, "
               "or finish by hand in KiCad).")
     return rc
+
+
+def _widen_checked(pn, board, pdir, name, out, base_w):
+    """widen_power, kept only where it adds no routing DRC error: segments at an error go back
+    to their routed width, and if the board still has more errors than before, all of them do."""
+    ns = board.GetDesignSettings().m_NetSettings
+    nets = {t.GetNetname() for t in board.GetTracks() if t.GetClass() == "PCB_TRACK"}
+    nets = {n for n in nets if n and ns.GetEffectiveNetClass(n).GetName() == "Power"}
+    if not nets:
+        return None
+    t0 = time.time()
+    changed = widen_power(board, nets, base_w / 1e6)
+    if not changed:
+        return {"segments": 0}         # nothing thin to widen: no DRC run needed
+    errs = routing_drc(board, pdir, name, out)
+    if errs:
+        # put back the segments at an error; keep the rest only if the board then has no more
+        # routing DRC errors than it had before widening
+        bad = set()
+        for e in errs:
+            for (x, y) in e.get("pos", []):
+                p = pn.VECTOR2I(mm(x), mm(y))
+                bad.update(c for c in changed if c[0].HitTest(p, mm(0.5)))
+        for t, w in bad:
+            t.SetWidth(w)
+        changed = [c for c in changed if c not in bad]
+        again = routing_drc(board, pdir, name, out)
+        wide = [(t, t.GetWidth()) for t, _ in changed]
+        for t, w in changed:
+            t.SetWidth(w)
+        base = routing_drc(board, pdir, name, out)
+        if again is None or base is None or len(again) > len(base):
+            ui.say("power widening: undone (it would add DRC errors)")
+            return {"segments": 0, "undone": True}
+        for t, w in wide:
+            t.SetWidth(w)
+    elif errs is None:
+        for t, w in changed:
+            t.SetWidth(w)
+        ui.say("power widening: undone (DRC couldn't check it)")
+        return {"segments": 0, "undone": True}
+    ui.say("power widening: %d power track segment(s) widened toward %.2f mm (%.0fs)" % (
+        len(changed), base_w / 1e6, time.time() - t0))
+    return {"segments": len(changed)}
 
 
 def _write_route_json(pdir, data):

@@ -54,14 +54,14 @@ def collect(pdir, name, timings=None):
     if parity:
         blockers.append("%d schematic/board mismatch(es)" % parity)
     for i in nz["FAIL"]:
-        blockers.append("noise: %s" % i["message"])
+        blockers.append("%s: %s" % (i.get("rule") or "noise", i["message"]))
     if route is not None and fab is None and not blockers:
         blockers.append("manufacturing files not exported yet (kipcb fab)")
 
     if route is None:      # before routing the placement checks live in preflight
         attention += ["preflight %s: %s" % (i["check"], i["message"]) for i in pre.get("items", [])
                       if i["level"] == "WARN"]
-    attention += ["noise: %s" % i["message"] for i in nz["WARN"]]
+    attention += ["%s: %s" % (i.get("rule") or "noise", i["message"]) for i in nz["WARN"]]
     attention += build.get("spec_warnings", [])
     attention += build.get("notes", [])
     if fab and fab.get("missing_lcsc"):
@@ -84,6 +84,7 @@ def collect(pdir, name, timings=None):
         "board": build, "route": route, "fab": fab,
         "erc_errors": erc_err, "drc_errors": len(drc_err), "unconnected": unconnected, "parity": parity,
         "noise": {k: len(v) for k, v in nz.items()},
+        "vdrc": _load(pdir, "viaduct_drc.json"),
         "power": [n for n in build.get("spec_notes", []) if n.startswith(("power:", "rail "))],
         "blockers": blockers, "attention": attention, "timings": timings or {},
         "layout_score": (pre.get("features") or {}).get("layout_score"),
@@ -112,7 +113,10 @@ def text(r, max_attention=8):
                                   "%d errors, %d unconnected" % (r["drc_errors"], r["unconnected"] or 0)))
     checks.append("parity %s" % ("ok" if not r["parity"] else "%d issues" % r["parity"]))
     n = r["noise"]
-    if sum(n.values()):
+    if r.get("vdrc"):
+        from .vdrc import headline
+        checks.append(headline(r["vdrc"]))
+    elif sum(n.values()):
         checks.append("noise %d pass / %d warn / %d fail" % (n["PASS"], n["WARN"], n["FAIL"]))
     lines.append("Checks    " + ", ".join(checks))
     if r.get("layout_score") is not None:
@@ -168,7 +172,12 @@ def markdown(r):
         md.append("| DRC | %d errors, %d unconnected |" % (r["drc_errors"], r["unconnected"] or 0))
     md.append("| Schematic vs board | %s |" % ("match" if not r["parity"] else "%d issues" % r["parity"]))
     n = r["noise"]
-    md.append("| Noise checks | %d pass, %d warn, %d fail |" % (n["PASS"], n["WARN"], n["FAIL"]))
+    if r.get("vdrc"):
+        v = r["vdrc"]
+        md.append("| Viaduct DRC (%s) | %d of %d rules pass, %d warn, %d fail (reports/viaduct_drc.json) |" % (
+            v["protocol"], v["pass"], v["pass"] + v["warn"] + v["fail"], v["warn"], v["fail"]))
+    else:
+        md.append("| Noise checks | %d pass, %d warn, %d fail |" % (n["PASS"], n["WARN"], n["FAIL"]))
     if r["fab"]:
         md.append("| Manufacturing files | %s |" % ", ".join("`%s`" % f for f in r["fab"]["files"]))
     if r["timings"]:

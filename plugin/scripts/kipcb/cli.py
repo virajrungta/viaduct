@@ -240,6 +240,17 @@ def cmd_noise(a):
     return noise.run(pdir, name, quiet=a.quiet)
 
 
+def cmd_vdrc(a):
+    """Viaduct DRC: list the rules, or check a routed project against them."""
+    from . import vdrc
+    if a.rules or not a.target:
+        vdrc.print_rules(full=True)
+        return 0
+    from . import noise
+    pdir, name = _project_paths(a.target)
+    return noise.run(pdir, name, quiet=a.quiet)
+
+
 def cmd_inspect(a):
     """Schematic and/or board, whichever the project has, compared with real designs."""
     import json
@@ -570,9 +581,14 @@ def main(argv=None):
     p.add_argument("target"); p.add_argument("--what", default="build",
                                              choices=["build", "review", "full", "all", "sch", "pcb", "3d"])
     p.set_defaults(fn=cmd_render)
-    p = sp.add_parser("noise", help="basic noise / signal-integrity checks on the board")
+    p = sp.add_parser("noise", help="same as vdrc (kept for older scripts)")
     p.add_argument("target"); p.add_argument("-q", "--quiet", action="store_true", help="only show problems")
     p.set_defaults(fn=cmd_noise)
+    p = sp.add_parser("vdrc", help="Viaduct DRC: the design checks KiCad's DRC doesn't make (power widths, "
+                                   "decoupling, crystals, ground plane, noisy nets, connectors); --rules lists them")
+    p.add_argument("target", nargs="?"); p.add_argument("-q", "--quiet", action="store_true", help="only show problems")
+    p.add_argument("--rules", action="store_true", help="list the rules and what each holds a board to")
+    p.set_defaults(fn=cmd_vdrc)
     p = sp.add_parser("inspect", help="compare a KiCad schematic and/or board with real open-source designs "
                                       "(pin wiring; fullness, layout score, part-pair distances)")
     p.add_argument("target"); p.add_argument("--json", action="store_true")

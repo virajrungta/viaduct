@@ -361,6 +361,7 @@ class Design(object):
             v = rail_voltage(net, overrides)
             if v is not None and v > 0:
                 rails[net] = v
+        self.rail_v = dict(rails)          # V3.2: Viaduct DRC judges voltage drop against it
 
         # logic levels: chips on different supplies sharing one signal net. Overvoltage is only a
         # risk when the higher-voltage part drives the net; a 3.3 V MCU driving a 5 V-supplied
@@ -452,6 +453,7 @@ class Design(object):
                 self.warnings.append("regulator heat: %s (close to the limit; add copper around it)" % line)
             else:
                 self.notes.append("power: " + line)
+        self.rail_ma = {n: round(v, 1) for n, v in loads.items()}    # V3.2: Viaduct DRC sizes power traces by it
         for net, ma in sorted(loads.items()):
             self.notes.append("rail %s carries about %.0f mA" % (net, ma))
 

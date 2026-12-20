@@ -20,7 +20,7 @@ order in one to three runs:
   product boards); 4- and 6-layer boards with solid inner GND and power
   planes for denser or noise-sensitive designs. The layer count is chosen
   automatically (and explained) unless the user picks one.
-- Ground pours, stitching, noise checks, Gerbers, BOM and pick-and-place
+- Ground pours, stitching, Viaduct DRC (power widths, decoupling, crystals, ground, noise), Gerbers, BOM and pick-and-place
   files for JLCPCB, PCBWay, OSH Park or any other manufacturer.
 
 ## Advanced: works, but may need help
