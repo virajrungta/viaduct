@@ -11,6 +11,12 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.3.1 - 2026-12-21
+
+Viaduct 3.3.1: a test fix. The Pi HAT template test checks where the header lands only when KiCad's
+footprint libraries are installed, so the Linux CI check (which has no KiCad) passes again. No change to
+how boards are built.
+
 ## V3.3 - 2026-12-21
 
 **Viaduct 3.3: board templates, a starting basis for 18 kinds of board, learned from 1,700+ real ones**

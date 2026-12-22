@@ -149,7 +149,8 @@ class OtherStrategyTests(unittest.TestCase):
         templates.apply(raw)
         self.assertEqual((raw["board"]["width"], raw["board"]["height"]), (65, 56.5))
         self.assertEqual(len(raw["board"]["mounting_holes"]["positions"]), 4)
-        self.assertIn("x", raw["components"][0]["place"])
+        if _kicad_footprints():    # the header's position is solved from its pads
+            self.assertIn("x", raw["components"][0]["place"])
 
     def test_power_flow(self):
         raw = {"name": "x", "template": "power_supply", "components": [
