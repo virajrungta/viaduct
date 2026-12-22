@@ -71,12 +71,47 @@ def _spec(pdir, name):
     return paths.project_spec(pdir, name)
 
 
+def _template_of(pdir):
+    return _built(pdir).get("template")
+
+
+def _template_real(tid):
+    from . import templates
+    try:
+        return templates.get(tid).get("real") or {}
+    except templates.TemplateError:
+        return {}
+
+
+def check(pdir, name, board=None):
+    """The Viaduct DRC checks, then the board's template (V3.3): rules it marks "info" don't
+    count against this kind of board, rules it marks "strict" fail where they'd warn."""
+    rep = _check(pdir, name, board)
+    apply_template_levels(rep.items, _template_of(pdir))
+    return rep
+
+
+def apply_template_levels(items, tpl):
+    levels = (tpl or {}).get("vdrc") or {}
+    for it in items:
+        how = levels.get(it.get("rule") or "")
+        if not how or it["level"] == PASS:
+            continue
+        if how.get("level") == "info":
+            it["level"] = PASS
+            it["message"] += " (not counted on a %s: %s)" % (tpl["name"].lower(), how.get("why", ""))
+        elif how.get("level") == "strict" and it["level"] == WARN:
+            it["level"] = FAIL
+            it["message"] += " (blocking on a %s: %s)" % (tpl["name"].lower(), how.get("why", ""))
+    return items
+
+
 def _built(pdir):
     from . import report
     return report._load(pdir, "build.json") or {}
 
 
-def check(pdir, name, board=None):
+def _check(pdir, name, board=None):
     pn = pcbnew()
     if board is None:
         board = pn.LoadBoard(os.path.join(pdir, name + ".kicad_pcb"))
@@ -231,10 +266,16 @@ def check(pdir, name, board=None):
     if board.GetCopperLayerCount() == 2 and area_cm2_b > 0:
         # per cm², against real routed 2-layer boards: more than the median board warns
         dens = bsig / area_cm2_b
-        med = vdrc_real["bottom_mm_per_cm2_p50"]
-        lvl = PASS if dens <= med else WARN
+        med, worst, kind = vdrc_real["bottom_mm_per_cm2_p50"], None, "2-layer board"
+        tpl = _template_of(pdir)          # V3.3: compared with real boards of the same type
+        if tpl and (tpl.get("vdrc") or {}).get("VD-GND-02", {}).get("level") == "calibrated":
+            real = _template_real(tpl["id"])
+            if real.get("bottom_mm_per_cm2"):
+                med, worst = real["bottom_mm_per_cm2"]
+                kind = "2-layer %s" % tpl["name"].lower()
+        lvl = PASS if dens <= med else (FAIL if worst and dens > worst else WARN)
         rep.add("ground plane", lvl, "%.0f mm of signal track on the bottom layer (%.1f mm per cm²; the median real "
-                "2-layer board has %.1f)%s" % (bsig, dens, med, "" if lvl == PASS else
+                "%s has %.1f)%s" % (bsig, dens, kind, med, "" if lvl == PASS else
                 ": each cut forces return currents around it; move routes to the top or use 4 layers"),
             rule="VD-GND-02")
     area_cm2 = board_area / 100.0

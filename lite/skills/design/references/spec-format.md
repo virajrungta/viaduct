@@ -73,6 +73,9 @@ Fields you set yourself (e.g. `footprint`) win over the catalog.
 | key | required | meaning |
 |---|---|---|
 | `name` | yes | Project/file name: letters, digits, `_`, `-` |
+| `template` | recommended | Board type from `kipcb templates` (`keyboard`, `mcu_devboard`, `adapter`, `charger`, `hat_shield`...). Fills in what the spec leaves out (size, layers, spacing, net classes, placement) and runs that type's layout strategy; see "Templates" below |
+| `layout` | no | Options for the template's layout strategy (below) |
+| `form` | no | A fixed form factor: `rpi_hat`, `rpi_phat`, `arduino_shield`, `feather`, `pico`, `eurorack_4hp/8hp/12hp`, `credit_card` (outline, holes and, where the form fixes it, the header position) |
 | `title`, `revision`, `author` | no | Title block |
 | `requirements` | recommended | Free-form record of what the user asked for (size, power, current, build, noise). Tools ignore it; the reviewer agent checks the design against it |
 | `board` | no | See below. Omit width/height to auto-size from the parts |
@@ -142,10 +145,36 @@ Coordinates are mm from the board's **top-left** corner, with X right and Y down
   distances: `{"away_from": {"L1": 15, "U5": 10}}`. Temperature/humidity
   sensors and crystals get sensible `away_from` automatically.
 - `{"side": "bottom"}`: with fixed x/y, put the part on the back.
+- `{"region": [x0, y0, x1, y1]}`: keep the part inside this area (mm); templates use it
+  for a keyboard's controller strip. Falls back to the whole board if it can't fit.
 
 Anything without hints is placed by connectivity, with the biggest parts first.
 Decoupling caps (a `near` hint on a supply pin) are placed before other helpers,
 so they win the spot next to the pin.
+
+## Templates
+
+`"template": "<id>"` starts the board from what's usual for its type. Every value
+the spec gives wins; the template only fills gaps. `kipcb check` prints a
+`TEMPLATE:` line with what it did (or which template a spec without one looks
+like). Layout strategies and their `layout` options:
+
+- **matrix** (keyboard, LED array): parts on a grid. Keys come from the matrix nets
+  (name them `ROWn` / `COLn`; rows may reach the key through its diode), or from
+  `"layout": {"rows": ["SW1 SW2 SW3", "SW4 SW5:2u SW6"]}` for a real layout with
+  wide keys. Options: `pitch` (19.05), `stagger` (per-row offset in key units),
+  `diode_offset` ([dx, dy] from the key centre), `diode_rot`, `controller_strip`
+  (mm above the grid for the MCU and USB; 0 for none), `parts` (a regex for which
+  refs are on the grid, e.g. `"^LED\\d+$"`).
+- **inline** (adapter, USB tool): the two biggest connectors at opposite ends;
+  `ends` (`["left", "right"]`), `others` (edge for further connectors).
+- **power_flow** (charger, power supply, BMS, motor driver): input connector on
+  `input_edge`, outputs on `output_edge`, inductors kept from sensors.
+- **edge_io** (I/O / relay): screw terminals along `terminal_edge`.
+
+A template can also set Viaduct DRC emphasis for its type: `info` (not counted
+for this kind of board), `strict` (a warning blocks), `calibrated` (compared
+with real boards of the same type).
 
 ## Pins in `nets` / `no_connect`
 

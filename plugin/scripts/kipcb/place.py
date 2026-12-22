@@ -188,6 +188,9 @@ class Placer(object):
         ok_r = x1 <= self.W - m + tol or edge == "right"
         ok_t = y0 >= m - tol or edge == "top"
         ok_b = y1 <= self.H - m + tol or edge == "bottom"
+        reg = part.hint.get("region") if not getattr(part, "_free_region", False) else None
+        if reg and not (x0 >= reg[0] - tol and y0 >= reg[1] - tol and x1 <= reg[2] + tol and y1 <= reg[3] + tol):
+            return False        # V3.3: a template's area for this part (a keyboard's controller strip)
         return ok_l and ok_r and ok_t and ok_b and x0 < self.W and y0 < self.H and x1 > 0 and y1 > 0
 
     # ---------------------------------------------------------- cost
@@ -368,6 +371,9 @@ class Placer(object):
             if limit and feasible > limit:
                 break
         if best is None:
+            if part.hint.get("region") and not getattr(part, "_free_region", False):
+                part._free_region = True          # no room in its area: anywhere on the board
+                return self._place_free(part, step)
             return False
         part.x, part.y, part.rot = best[1], best[2], best[3]
         return True

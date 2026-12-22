@@ -910,6 +910,12 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
     features = learn.board_features(board)
     narrow_ok = power is not None and signal_w < (base_w or 0)
     arms, _ = learn.rank_arms(features, available_narrow=narrow_ok)
+    pref = _template_routing(pdir)
+    if pref.get("bottom") == "free":
+        # V3.3: a key or LED matrix crosses every row with every column, so it needs both
+        # layers (columns on one, rows on the other); try those strategies first
+        arms = [a for a in arms if a[1] is None] + [a for a in arms if a[1] is not None]
+        ui.say("routing: %s template: both layers free first (%s)" % (pref["template"], pref.get("why", "")))
     arms = arms[:max(1, attempts_max)]
     ui.say("routing plan (learned from %d past attempts): %s" % (
         len(learn.history("route_attempt")), " -> ".join("[%s]" % learn.arm_label(a) for a in arms)))
@@ -1158,6 +1164,21 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         ui.say("\nFix remaining DRC issues (adjust placement/rules and re-run build + route, "
               "or finish by hand in KiCad).")
     return rc
+
+
+def _template_routing(pdir):
+    """The board template's routing preference ({} without one)."""
+    from . import report, templates
+    t = (report._load(pdir, "build.json") or {}).get("template") or {}
+    if not t.get("id"):
+        return {}
+    try:
+        pref = dict(templates.get(t["id"]).get("routing") or {})
+    except templates.TemplateError:
+        return {}
+    if pref:
+        pref["template"] = t["id"]
+    return pref
 
 
 def _widen_checked(pn, board, pdir, name, out, base_w):

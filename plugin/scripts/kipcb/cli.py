@@ -161,6 +161,15 @@ def cmd_check(a):
     print(d.summary())
     for line in getattr(d, "block_summary", []):
         print("block " + line)
+    tp = getattr(d, "template", None)
+    if tp:
+        print("TEMPLATE: %s (%s)%s" % (tp["id"], tp["name"], "".join("\n  - " + n for n in tp.get("notes", []))))
+    else:
+        from . import templates
+        tid, why = templates.classify_spec(d.raw)
+        if tid != "general":
+            print('TEMPLATE: none; this looks like a %s (%s): add "template": "%s" for its layout and checks'
+                  % (tid, why, tid))
     lc = getattr(d, "layer_choice", None)
     if lc:
         print("LAYERS: %d (%s: %s)" % (lc["layers"], "auto" if lc["auto"] else "chosen", "; ".join(lc["reasons"])))
@@ -426,6 +435,56 @@ def cmd_lcsc(a):
     return 0 if all(r.get("found") for r in res.values()) else 1
 
 
+def cmd_templates(a):
+    """List the board templates."""
+    from . import templates
+    print("Board templates (start a spec with \"template\": \"<id>\"; kipcb template <id> for details):")
+    for line in templates.listing():
+        print("  " + line)
+    print("Forms (\"form\": \"<id>\"): " + ", ".join(sorted(templates.load_forms())))
+    return 0
+
+
+def cmd_template(a):
+    """kipcb template <id> | kipcb template suggest <spec.json>"""
+    import json
+    from . import templates
+    if a.what == "suggest":
+        if not a.spec:
+            raise SystemExit("usage: kipcb template suggest <spec.json>")
+        with open(a.spec) as f:
+            raw = json.load(f)
+        tid, why = templates.classify_spec(raw)
+        have = raw.get("template")
+        print("%s (%s)%s" % (tid, why, "; the spec uses %s" % have if have and have != tid else ""))
+        print('add "template": "%s" to the spec, or kipcb template %s for what it sets' % (tid, tid))
+        return 0
+    try:
+        for line in templates.describe(a.what):
+            print(line)
+    except templates.TemplateError as e:
+        raise SystemExit(str(e))
+    return 0
+
+
+def cmd_new(a):
+    """Write a starter spec from a template."""
+    import json
+    from . import templates
+    try:
+        s = templates.starter(a.template, a.name)
+    except templates.TemplateError as e:
+        raise SystemExit(str(e))
+    out = a.out or (a.name + ".json")
+    if os.path.exists(out) and not a.force:
+        raise SystemExit("%s exists (use --force to overwrite)" % out)
+    with open(out, "w") as f:
+        json.dump(s, f, indent=1)
+        f.write("\n")
+    print("wrote %s from the %s template; add your parts, then kipcb check %s" % (out, a.template, out))
+    return 0
+
+
 def cmd_parts(a):
     from . import blocks
     q = " ".join(a.query).lower()
@@ -581,6 +640,15 @@ def main(argv=None):
     p.add_argument("target"); p.add_argument("--what", default="build",
                                              choices=["build", "review", "full", "all", "sch", "pcb", "3d"])
     p.set_defaults(fn=cmd_render)
+    p = sp.add_parser("templates", help="list the board templates (keyboard, dev board, charger, HAT, ...)")
+    p.set_defaults(fn=cmd_templates)
+    p = sp.add_parser("template", help="what a board template sets and checks (with real-board numbers); "
+                                       "'template suggest <spec>' picks one for a spec")
+    p.add_argument("what", help="a template id, or 'suggest'"); p.add_argument("spec", nargs="?")
+    p.set_defaults(fn=cmd_template)
+    p = sp.add_parser("new", help="write a starter spec from a template: kipcb new keyboard mypad")
+    p.add_argument("template"); p.add_argument("name"); p.add_argument("-o", "--out")
+    p.add_argument("--force", action="store_true"); p.set_defaults(fn=cmd_new)
     p = sp.add_parser("noise", help="same as vdrc (kept for older scripts)")
     p.add_argument("target"); p.add_argument("-q", "--quiet", action="store_true", help="only show problems")
     p.set_defaults(fn=cmd_noise)

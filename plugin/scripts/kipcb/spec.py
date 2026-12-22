@@ -92,6 +92,12 @@ class Design(object):
         except blocks.BlockError as e:
             raise SpecError(str(e))
         self.support = self.raw.pop("_support", [])     # advanced blocks: set expectations up front
+        from . import templates       # V3.3: a board template fills what the spec leaves out
+        try:
+            templates.apply(self.raw)
+        except templates.TemplateError as e:
+            raise SpecError(str(e))
+        self.template = self.raw.pop("_template", None)
         r = self.raw
         self.name = r.get("name") or os.path.splitext(os.path.basename(path))[0]
         if not re.match(r"^[A-Za-z0-9_\-]+$", self.name):
@@ -155,7 +161,8 @@ class Design(object):
         that can reach those pads, using the clearance and track width real boards use at that
         pitch (knowledge base); otherwise the router can't connect them at all."""
         from . import knowledge
-        user_nets = {n for nc in self.raw.get("net_classes", []) for n in nc.get("nets", [])}
+        user_nets = {n for nc in self.raw.get("net_classes", []) if not nc.get("template")
+                     for n in nc.get("nets", [])}
         user_rules = self.raw.get("rules", {})
         gnd = self.board.get("ground_pour", "GND")
         floor = 0.127                                   # JLCPCB / PCBWay standard minimum
@@ -183,6 +190,11 @@ class Design(object):
                     w = typical                         # what designers use there, if narrower
                 old = need.get(net)
                 need[net] = (min(clr, old[0]) if old else clr, min(w, old[1]) if old else w)
+        # a template's net class gives way where its nets reach fine-pitch pins (a keyboard's
+        # matrix lines ending on a 0.4 mm-pitch MCU): one class per net, and only Fine can reach
+        for nc in self.raw.get("net_classes", []):
+            if nc.get("template"):
+                nc["nets"] = [n for n in nc.get("nets", []) if n not in need]
         snap = lambda w: max(floor, int(w / 0.005 + 1e-6) * 0.005)
         # unused pins of those chips get the same (smaller) clearance, or a track entering a pin
         # would still have to keep the default clearance from its unused neighbours

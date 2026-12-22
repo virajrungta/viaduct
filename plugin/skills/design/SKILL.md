@@ -14,6 +14,20 @@ of truth: change the spec and rerun, never hand-edit generated `.kicad_*` files.
 
 ## Work efficiently (tokens and time)
 
+- **Template first**: `kipcb templates` lists 18 board types (keyboard, MCU dev
+  board, wireless, adapter / USB-C cable, charger, power supply, BMS, motor
+  driver, LED array, sensor breakout, HAT / shield, motherboard / carrier,
+  audio, Eurorack, RF, I/O / relay, USB tool). Pick the one that fits and put
+  `"template": "<id>"` in the spec (`kipcb template suggest <spec>` picks one;
+  `kipcb template <id>` shows what it sets, its checklist and what real boards
+  of that type look like; `kipcb new <id> <name>` writes a starter spec). The
+  template supplies the size, layers, net classes, Viaduct DRC emphasis and
+  the layout strategy for that kind of board (a keyboard's key grid with a
+  diode under every key, an adapter's connectors at opposite ends, a
+  supply's input-to-output flow, a HAT's fixed outline and header). Anything
+  the spec sets itself wins. Go through the template's checklist with the
+  user's design before building. Templates are calibrated on real boards; they
+  never copy one.
 - **Prebuilt first**: `kipcb blocks` lists 43 verified sub-circuits
   (`kipcb blocks i2c` filters, `kipcb blocks a b` details several): USB-C,
   USB-UART (CH340C + ESP auto-program), LDOs, buck (AP63203), LiPo chargers,

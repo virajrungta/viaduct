@@ -14,6 +14,11 @@ order in one to three runs:
   buck, LiPo chargers, input/reverse protection, ESP32/ESP32-C3/ESP32-S3
   modules, ATmega328P/ATtiny85, I2C/SPI sensors, microSD, RS-485, CAN,
   motor drivers, relays, LEDs, buttons, headers and connectors.
+- **Board templates** (`kipcb templates`): keyboards and macropads (key grid with a
+  diode per key), MCU dev boards, wireless boards, adapters and USB-C cables,
+  chargers, power supplies, BMS, motor drivers, LED arrays, sensor breakouts,
+  HATs / shields (Pi HAT, pHAT, Arduino, Feather outlines), motherboards and
+  carriers, audio, Eurorack modules, RF, I/O / relay boards and USB tools.
 - Through-hole and SMD parts down to 0402 and 0.5 mm-pitch packages
   (SOIC, TSSOP, SOT, QFN/LQFP up to ~48 pins with few signals).
 - 2-layer boards up to roughly 10 connections per cm² (most hobby and

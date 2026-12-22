@@ -1,0 +1,276 @@
+{
+ "name": "macropad_3x4",
+ "title": "macropad_3x4",
+ "template": "keyboard",
+ "requirements": "3x4 MX key matrix, RP2040, USB-C",
+ "power_nets": "GND VBUS +3V3",
+ "blocks": [
+  {
+   "use": "usb_c_data",
+   "params": {
+    "edge": "top"
+   }
+  },
+  {
+   "use": "ldo_ap2112_3v3"
+  },
+  {
+   "use": "rp2040_minimal",
+   "connect": {
+    "GPIO0": "ROW0",
+    "GPIO1": "ROW1",
+    "GPIO2": "ROW2",
+    "GPIO3": "COL0",
+    "GPIO4": "COL1",
+    "GPIO5": "COL2",
+    "GPIO6": "COL3"
+   }
+  }
+ ],
+ "components": [
+  {
+   "ref": "SW1",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D1",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW2",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D2",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW3",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D3",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW4",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D4",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW5",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D5",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW6",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D6",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW7",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D7",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW8",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D8",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW9",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D9",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW10",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D10",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW11",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D11",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  },
+  {
+   "ref": "SW12",
+   "symbol": "Switch:SW_Push",
+   "value": "MX",
+   "footprint": "Button_Switch_Keyboard:SW_Cherry_MX_1.00u_PCB"
+  },
+  {
+   "ref": "D12",
+   "symbol": "Device:D",
+   "value": "1N4148W",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "lcsc": "C81598"
+  }
+ ],
+ "nets": {
+  "COL0": [
+   "SW1.1",
+   "SW5.1",
+   "SW9.1"
+  ],
+  "K1": [
+   "SW1.2",
+   "D1.2"
+  ],
+  "ROW0": [
+   "D1.1",
+   "D2.1",
+   "D3.1",
+   "D4.1"
+  ],
+  "COL1": [
+   "SW2.1",
+   "SW6.1",
+   "SW10.1"
+  ],
+  "K2": [
+   "SW2.2",
+   "D2.2"
+  ],
+  "COL2": [
+   "SW3.1",
+   "SW7.1",
+   "SW11.1"
+  ],
+  "K3": [
+   "SW3.2",
+   "D3.2"
+  ],
+  "COL3": [
+   "SW4.1",
+   "SW8.1",
+   "SW12.1"
+  ],
+  "K4": [
+   "SW4.2",
+   "D4.2"
+  ],
+  "K5": [
+   "SW5.2",
+   "D5.2"
+  ],
+  "ROW1": [
+   "D5.1",
+   "D6.1",
+   "D7.1",
+   "D8.1"
+  ],
+  "K6": [
+   "SW6.2",
+   "D6.2"
+  ],
+  "K7": [
+   "SW7.2",
+   "D7.2"
+  ],
+  "K8": [
+   "SW8.2",
+   "D8.2"
+  ],
+  "K9": [
+   "SW9.2",
+   "D9.2"
+  ],
+  "ROW2": [
+   "D9.1",
+   "D10.1",
+   "D11.1",
+   "D12.1"
+  ],
+  "K10": [
+   "SW10.2",
+   "D10.2"
+  ],
+  "K11": [
+   "SW11.2",
+   "D11.2"
+  ],
+  "K12": [
+   "SW12.2",
+   "D12.2"
+  ]
+ }
+}

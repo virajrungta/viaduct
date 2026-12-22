@@ -11,6 +11,52 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.3 - 2026-12-21
+
+**Viaduct 3.3: board templates, a starting basis for 18 kinds of board, learned from 1,700+ real ones**
+
+- **Board templates**: `"template": "keyboard"` (or `mcu_devboard`, `wireless`, `adapter`, `charger`,
+  `power_supply`, `battery_bms`, `motor_driver`, `led_array`, `sensor_breakout`, `hat_shield`,
+  `motherboard`, `audio`, `synth_module`, `rf_radio`, `io_controller`, `usb_tool`) starts a board from
+  what an experienced designer already knows about that type: size and layers, net classes, a layout
+  strategy, which Viaduct DRC rules matter more or less, a review checklist and the common mistakes.
+  The spec still wins on anything it sets. `kipcb templates` lists them, `kipcb template <id>` shows
+  one with real-board numbers, `kipcb template suggest <spec>` picks one, `kipcb new <id> <name>`
+  writes a starter spec, and `kipcb check` prints a `TEMPLATE:` line (or the template a spec looks like).
+- **Layout strategies** that solve each type's layout problem instead of placing parts one by one:
+  - **matrix** (keyboards, LED grids): every key on the 19.05 mm grid read from the ROW/COL nets (or
+    `layout.rows` with 2u / 6.25u widths and row stagger), each diode in the same spot under its key, and
+    a controller strip above the keys sized from the controller's parts. A block's BOOT/RESET buttons
+    stay out of the grid.
+  - **inline** (adapters, USB-C cables, USB tools): the two main connectors at opposite ends.
+  - **power_flow** (chargers, supplies, BMS, motor drivers): input on one edge, output on the other,
+    inductors kept from sensors.
+  - **edge_io** (relay / I/O boards): field terminals in a row on one edge.
+- **Form factors**: `"form": "rpi_hat"` (also `rpi_phat`, `arduino_shield`, `feather`, `pico`,
+  `eurorack_4hp/8hp/12hp`, `credit_card`) sets the outline and holes, and puts a Pi's 40-pin header
+  where the HAT spec has it, solved from the footprint's own pads: a pin header lands on top, a socket
+  on the underside, pin 1 the right way round on both.
+- **Checks tuned per type**: a template marks Viaduct DRC rules `strict` (a crystal far from a dev
+  board's MCU blocks), `info` (matrix scan lines aren't noise-sensitive) or `calibrated` (a keyboard's
+  bottom-layer routing is compared with real keyboards, not all boards).
+- **Calibrated, never copied**: `tools/template_stats.py` sorts every board in the knowledge base into
+  a template and records what real boards of each type look like (size, layers, track widths, vias,
+  bottom-layer routing, decoupling distance). Only these statistics come from real boards.
+- **Bigger knowledge base**: 399 routed boards from the PCBench research corpus join it (license-checked
+  the same way as the rest; board-only records count toward layout statistics, not pin wiring):
+  1,409 routed boards from 703 repositories, up from 1,017 from 425.
+- **Routing that suits the type**: a keyboard or LED matrix routes with both layers free first
+  (columns on one layer, rows on the other) instead of the usual keep-the-bottom-for-ground
+  strategies, which can't cross a matrix. A template's net classes give way on nets that reach
+  fine-pitch pins (a matrix line ending on the RP2040's 0.4 mm pins gets the fine-pitch class).
+- **Measured on keyboards** (`benchmarks/v33`): a 3x4 RP2040 macropad without a template is auto-sized
+  to 86 x 63 mm, where 12 key switches don't fit, and the build stops. With `"template": "keyboard"` it
+  builds 82 x 102 mm on the key grid and routes completely with a clean DRC. A 48-key 4x12 board with an
+  ESP32-S3 module routes completely in 32 s. With a bare RP2040 the same 48 keys leave 5-12 connections
+  at the chip's 0.4 mm pins, so the template now steers big keyboards toward a module.
+- New placement hint `{"region": [x0, y0, x1, y1]}` keeps a part inside an area (falls back to the
+  whole board when it can't fit).
+
 ## V3.2 - 2026-12-19
 
 **Viaduct 3.2: Viaduct DRC, a check for boards that work well, not just boards that can be made**

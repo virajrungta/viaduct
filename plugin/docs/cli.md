@@ -33,6 +33,10 @@ these commands for you, but they also work on their own.
 
 | Command | What it does |
 |---|---|
+| `kipcb templates` | The board templates (18 types: keyboard, dev board, adapter, charger, HAT, motherboard...) and form factors |
+| `kipcb template <id>` | What a template sets (size, layers, net classes, layout strategy, Viaduct DRC emphasis), its checklist and common mistakes, and what real boards of that type look like |
+| `kipcb template suggest spec.json` | Which template fits a spec, and why |
+| `kipcb new <template> <name> [-o file]` | Writes a starter spec from a template |
 | `kipcb run spec.json [--no-fab] [--force]` | **The whole pipeline**: check → JLCPCB part numbers → build → preflight (applying placement fixes it can) → route → manufacturing files → report, with one progress line per step. An unchanged spec returns the last report instantly. After a routed run, a changed spec is an **edit**: unchanged parts keep their place and routing, and only what changed is placed and routed (`--force` rebuilds everything) |
 | `kipcb run spec.json --until build\|preflight\|route` / `--resume` | The same pipeline in stages: stop after a stage, then continue where it left off. Each stage ends with a `checkpoint:` line; Claude ticks its progress checklist between stages |
 | `kipcb progress` | The current design's progress checklist (the same one shown in Claude Code after each step) |

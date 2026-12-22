@@ -8,6 +8,7 @@ To update: `claude plugin marketplace update pcb-claude-plugin`, then
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.3](https://github.com/virajrungta/viaduct/releases/tag/v3.3) | 2026-12-21 | Viaduct 3.3: board templates, a starting basis for 18 kinds of board, learned from 1,700+ real ones |
 | [V3.2](https://github.com/virajrungta/viaduct/releases/tag/v3.2) | 2026-12-19 | Viaduct 3.2: Viaduct DRC, a check for boards that work well, not just boards that can be made |
 | [V3.1.3](https://github.com/virajrungta/viaduct/releases/tag/v3.1.3) | 2026-12-14 | The router no longer sends usage data. |
 | [V3.1.2](https://github.com/virajrungta/viaduct/releases/tag/v3.1.2) | 2026-12-10 | Releases stop on a failed plugin check. |

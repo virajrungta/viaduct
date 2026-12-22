@@ -15,24 +15,24 @@ of truth: change the spec and rerun, never hand-edit generated `.kicad_*` files.
 
 This plugin drives `kipcb`, Viaduct's open-source KiCad engine (MIT,
 https://github.com/virajrungta/viaduct), which runs on the user's computer.
-Below, `kipcb` means `"$HOME/.viaduct/engine/3.2/plugin/bin/kipcb"`; always call
+Below, `kipcb` means `"$HOME/.viaduct/engine/3.3/plugin/bin/kipcb"`; always call
 it by that full path. Before the first kipcb command in a session:
 
-1. Check it's there: `test -x "$HOME/.viaduct/engine/3.2/plugin/bin/kipcb" && echo installed`
-2. If it isn't, tell the user Viaduct needs its engine: release V3.2 of the
+1. Check it's there: `test -x "$HOME/.viaduct/engine/3.3/plugin/bin/kipcb" && echo installed`
+2. If it isn't, tell the user Viaduct needs its engine: release V3.3 of the
    open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
-   `~/.viaduct/engine/3.2`. Ask with AskUserQuestion before downloading. If they
-   agree, run these commands. The download is pinned to release V3.2 and to its
+   `~/.viaduct/engine/3.3`. Ask with AskUserQuestion before downloading. If they
+   agree, run these commands. The download is pinned to release V3.3 and to its
    SHA-256 checksum, and it's unpacked only if the checksum matches:
 
    ```bash
-   mkdir -p "$HOME/.viaduct/engine/3.2"
-   curl -fsSL -o "$HOME/.viaduct/engine/v3.2.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.2/viaduct-engine-v3.2.tar.gz
-   test "$( (sha256sum "$HOME/.viaduct/engine/v3.2.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.2.tar.gz") | cut -d' ' -f1)" = "993b863dc1af63345eadd82e650cbdfbd91a283760fc720a8faf8a7bb0543852" && tar -xzf "$HOME/.viaduct/engine/v3.2.tar.gz" -C "$HOME/.viaduct/engine/3.2" --strip-components=1 && echo verified
+   mkdir -p "$HOME/.viaduct/engine/3.3"
+   curl -fsSL -o "$HOME/.viaduct/engine/v3.3.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.3/viaduct-engine-v3.3.tar.gz
+   test "$( (sha256sum "$HOME/.viaduct/engine/v3.3.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.3.tar.gz") | cut -d' ' -f1)" = "05ee9f655144500e0df9dedf5401cab93ad198ab9c79070a012273494d87d229" && tar -xzf "$HOME/.viaduct/engine/v3.3.tar.gz" -C "$HOME/.viaduct/engine/3.3" --strip-components=1 && echo verified
    ```
 
    If the last command doesn't print `verified`, the checksum didn't match: delete
-   `~/.viaduct/engine/v3.2.tar.gz` and the empty `~/.viaduct/engine/3.2` folder, don't
+   `~/.viaduct/engine/v3.3.tar.gz` and the empty `~/.viaduct/engine/3.3` folder, don't
    run anything from the download, and tell the user to reinstall Viaduct from its
    GitHub page.
 
@@ -48,6 +48,20 @@ e.g. `kipcb settings --save --fab PCBWay --build "Hand soldering" --layers 4 --l
 
 ## Work efficiently (tokens and time)
 
+- **Template first**: `kipcb templates` lists 18 board types (keyboard, MCU dev
+  board, wireless, adapter / USB-C cable, charger, power supply, BMS, motor
+  driver, LED array, sensor breakout, HAT / shield, motherboard / carrier,
+  audio, Eurorack, RF, I/O / relay, USB tool). Pick the one that fits and put
+  `"template": "<id>"` in the spec (`kipcb template suggest <spec>` picks one;
+  `kipcb template <id>` shows what it sets, its checklist and what real boards
+  of that type look like; `kipcb new <id> <name>` writes a starter spec). The
+  template supplies the size, layers, net classes, Viaduct DRC emphasis and
+  the layout strategy for that kind of board (a keyboard's key grid with a
+  diode under every key, an adapter's connectors at opposite ends, a
+  supply's input-to-output flow, a HAT's fixed outline and header). Anything
+  the spec sets itself wins. Go through the template's checklist with the
+  user's design before building. Templates are calibrated on real boards; they
+  never copy one.
 - **Prebuilt first**: `kipcb blocks` lists 43 verified sub-circuits
   (`kipcb blocks i2c` filters, `kipcb blocks a b` details several): USB-C,
   USB-UART (CH340C + ESP auto-program), LDOs, buck (AP63203), LiPo chargers,
