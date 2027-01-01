@@ -86,10 +86,20 @@ class Design(object):
                 self.raw = json.load(f)
             except ValueError as e:
                 raise SpecError("spec is not valid JSON: %s" % e)
-        from . import blocks
+        from . import blocks, matrixgen
+        try:
+            self.raw = matrixgen.expand(self.raw)      # V3.4: a key matrix from one line
+        except matrixgen.MatrixError as e:
+            raise SpecError(str(e))
         try:
             self.raw, self.block_summary = blocks.expand(self.raw)
         except blocks.BlockError as e:
+            raise SpecError(str(e))
+        from . import pinassign        # V3.4: GPIOs chosen from the layout
+        assign = self.raw.pop("_assign", [])
+        try:
+            assign += pinassign.for_parts(self.raw)
+        except pinassign.AssignError as e:
             raise SpecError(str(e))
         self.support = self.raw.pop("_support", [])     # advanced blocks: set expectations up front
         from . import templates       # V3.3: a board template fills what the spec leaves out
@@ -119,6 +129,9 @@ class Design(object):
         self.no_connect = set()
         self.auto_classes = []
         self._load()
+        self.assign = pinassign.resolve(self, assign)
+        if self.assign:               # the pins its board already uses, if it was built
+            pinassign.restore(self, os.path.join(self.dir, self.name))
         self._choose_layers()
         self._fit_tracks_to_pitch()
         self._support_levels()

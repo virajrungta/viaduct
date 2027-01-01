@@ -14,6 +14,11 @@ order in one to three runs:
   buck, LiPo chargers, input/reverse protection, ESP32/ESP32-C3/ESP32-S3
   modules, ATmega328P/ATtiny85, I2C/SPI sensors, microSD, RS-485, CAN,
   motor drivers, relays, LEDs, buttons, headers and connectors.
+- **Key matrices from one line** (`"matrix": {"rows": 4, "cols": 12}`): every switch,
+  diode and net, including wide keys.
+- **GPIOs picked from the layout** (`"assign"`): for signals that can use any pin, the
+  microcontroller pins are chosen after placement so tracks don't cross; `kipcb pins`
+  prints the map as a table, C header or QMK matrix, and can lock it.
 - **Board templates** (`kipcb templates`): keyboards and macropads (key grid with a
   diode per key), MCU dev boards, wireless boards, adapters and USB-C cables,
   chargers, power supplies, BMS, motor drivers, LED arrays, sensor breakouts,

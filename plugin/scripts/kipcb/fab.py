@@ -1,6 +1,7 @@
 """Manufacturing outputs: Gerbers, drill, BOM, pick-and-place, zip."""
 
 import csv
+import math
 import glob
 import os
 import zipfile
@@ -16,6 +17,17 @@ def _layers(pcb_path):
     inner = [l for l in ("In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu") if '"%s"' % l in head]
     return ["F.Cu"] + inner + ["B.Cu", "F.Paste", "B.Paste", "F.Silkscreen", "B.Silkscreen",
                                "F.Mask", "B.Mask", "Edge.Cuts"]
+
+
+def socket_position(r):
+    """A hot-swap key is placed from the top, but the part to assemble is its socket, soldered on
+    the bottom and off the key's centre."""
+    if r.get("Package") != "MX_Hotswap":
+        return r
+    a = math.radians(float(r["Rot"]))
+    dx, dy = -0.635, 3.81                    # socket centre from the key centre (y up)
+    return dict(r, Side="bottom", PosX="%.4f" % (float(r["PosX"]) + dx * math.cos(a) - dy * math.sin(a)),
+                PosY="%.4f" % (float(r["PosY"]) + dx * math.sin(a) + dy * math.cos(a)))
 
 
 def export(pdir, name, fab="jlcpcb", force=False):
@@ -72,6 +84,7 @@ def export(pdir, name, fab="jlcpcb", force=False):
         w = csv.writer(f)
         w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
         for r in rows:
+            r = socket_position(r)
             w.writerow([r["Ref"], "%smm" % r["PosX"], "%smm" % r["PosY"],
                         "Top" if r["Side"].lower().startswith("top") else "Bottom", r["Rot"]])
 

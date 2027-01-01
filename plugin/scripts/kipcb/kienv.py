@@ -127,11 +127,18 @@ def _read_table(path, variables):
     return libs
 
 
+# footprints KiCad has no equivalent of, shipped with Viaduct (copied into projects that use them)
+OWN_FOOTPRINTS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "footprints")
+
+
 def _stock_tables(kind):
+    libs = {}
+    if kind == "fp":
+        for p in glob.glob(os.path.join(OWN_FOOTPRINTS, "*.pretty")):
+            libs[os.path.basename(p)[:-len(".pretty")]] = p
     ss = shared_support()
     if not ss:
-        return {}
-    libs = {}
+        return libs
     if kind == "sym":
         for p in glob.glob(os.path.join(ss, "symbols", "*.kicad_sym")):
             libs[os.path.basename(p)[:-len(".kicad_sym")]] = p

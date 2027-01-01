@@ -199,6 +199,14 @@ def expand(raw):
         if unknown:
             raise BlockError("block %s (%s) has no port %s; ports: %s" % (name, use, ", ".join(unknown), " ".join(ports)))
         optional = set(b.get("optional", []))
+        assigned = None
+        if inst.get("assign"):        # V3.4: GPIOs chosen from the layout (pinassign.py)
+            from . import pinassign
+            try:
+                connect, assigned = pinassign.for_block(use, body["nets"], optional, connect, inst["assign"],
+                                                        "block %s (%s)" % (name, use))
+            except pinassign.AssignError as e:
+                raise BlockError(str(e))
 
         omit = set(inst.get("omit", []))
         local = {c["ref"] for c in body["components"]}
@@ -218,6 +226,10 @@ def expand(raw):
         def remap(pin):
             ref, _, rest = pin.partition(".")
             return mapping.get(ref, ref) + ("." + rest if rest else "")
+
+        if assigned:
+            assigned["pins"] = [[port, remap(pin)] for port, pin in assigned["pins"]]
+            spec.setdefault("_assign", []).append(assigned)
 
         for c in body["components"]:
             c = expand_part(dict(c))

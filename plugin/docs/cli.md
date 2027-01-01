@@ -23,6 +23,7 @@ these commands for you, but they also work on their own.
 | `kipcb sym-info A B C` | Compact pins of several symbols in one call (`-v` adds the datasheet URL) |
 | `kipcb guide [topic]` | Prints one section of the design references (USB-C, LDO, decoupling, placement hints…); no topic lists them |
 | `kipcb fmt spec.json` | Rewrites a spec in the compact one-line-per-part layout |
+| `kipcb brief "<features>"` | Everything to start a spec in one call: the template and its checklist, the matching blocks with their ports, parts, what still needs a look-up, and a starter spec (`kipcb brief "4x12 keyboard, ESP32-S3, USB-C data"`) |
 | `kipcb blocks [names or words]` | Prebuilt circuit blocks (43). Block names show ports, optional ports, parameters and parts; other words filter the list (`kipcb blocks i2c`) |
 | `kipcb parts [query]` | Prebuilt part names for `"part": "…"` (symbol, footprint, JLCPCB part number), plus parts remembered from your boards |
 | `kipcb lcsc C25804 …` | Live JLCPCB data for part numbers: part, package, basic/extended, stock, price |
@@ -33,6 +34,7 @@ these commands for you, but they also work on their own.
 
 | Command | What it does |
 |---|---|
+| `kipcb pins spec.json [--c / --qmk / --lock]` | The GPIO map Viaduct picked from the layout for nets in `"assign"`: a table, a C header, QMK's matrix settings, or a lock to paste into the spec |
 | `kipcb templates` | The board templates (18 types: keyboard, dev board, adapter, charger, HAT, motherboard...) and form factors |
 | `kipcb template <id>` | What a template sets (size, layers, net classes, layout strategy, Viaduct DRC emphasis), its checklist and common mistakes, and what real boards of that type look like |
 | `kipcb template suggest spec.json` | Which template fits a spec, and why |

@@ -1,0 +1,58 @@
+{
+ "new_c3_1": {
+  "version": "V3.4",
+  "calls": 5,
+  "tokens": 267530,
+  "output": 2315,
+  "cost": 0.361,
+  "secs": 45
+ },
+ "new_c3_2": {
+  "version": "V3.4",
+  "calls": 4,
+  "tokens": 210956,
+  "output": 2271,
+  "cost": 0.301,
+  "secs": 56
+ },
+ "new_k50_1": {
+  "version": "V3.4",
+  "calls": 4,
+  "tokens": 211243,
+  "output": 1812,
+  "cost": 0.327,
+  "secs": 57
+ },
+ "new_kb_1": {
+  "version": "V3.4",
+  "calls": 4,
+  "tokens": 210468,
+  "output": 1867,
+  "cost": 0.326,
+  "secs": 91
+ },
+ "old_c3_1": {
+  "version": "V3.3.1",
+  "calls": 10,
+  "tokens": 598120,
+  "output": 4620,
+  "cost": 0.5,
+  "secs": 119
+ },
+ "old_c3_2": {
+  "version": "V3.3.1",
+  "calls": 10,
+  "tokens": 594605,
+  "output": 3795,
+  "cost": 0.472,
+  "secs": 87
+ },
+ "old_kb_1": {
+  "version": "V3.3.1",
+  "calls": 11,
+  "tokens": 655182,
+  "output": 4694,
+  "cost": 0.554,
+  "secs": 105
+ }
+}

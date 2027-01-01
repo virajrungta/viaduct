@@ -1,6 +1,7 @@
 """Command line interface for kipcb."""
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -175,7 +176,8 @@ def cmd_check(a):
         print("LAYERS: %d (%s: %s)" % (lc["layers"], "auto" if lc["auto"] else "chosen", "; ".join(lc["reasons"])))
     for line in getattr(d, "support", []):
         print("SUPPORT: " + line)
-    for n in getattr(d, "notes", []):
+    from . import pinassign
+    for n in getattr(d, "notes", []) + [x for x in (pinassign.hint(d),) if x]:
         print("NOTE: " + n)
     for w in d.warnings:
         print("WARNING: " + w)
@@ -306,6 +308,26 @@ def cmd_estimate(a):
     progress.start(os.path.join(d.dir, d.name), d.name,
                    {k: "~" + estimate.fmt((v[0] + v[1]) / 2) for k, v in est.items()}, why, keep=True)
     print("progress: " + progress.render_line(progress.load(os.path.join(d.dir, d.name))))
+    return 0
+
+
+def cmd_pins(a):
+    """The GPIO map of a built board whose spec uses "assign"."""
+    from . import pinassign
+    from .spec import Design
+    d = Design(a.spec)
+    pm = pinassign.saved(os.path.join(d.dir, d.name))
+    if not pm:
+        print('no GPIO map: the spec has no "assign", or the board isn\'t built yet (kipcb build %s)' % a.spec)
+        return 1
+    if a.qmk:
+        q = pinassign.qmk(pm, d)
+        if not q:
+            print("no key matrix: --qmk needs nets named ROW0... and COL0... in \"assign\"")
+            return 1
+        print(json.dumps(q, indent=2))
+        return 0
+    print("\n".join(pinassign.c_header(pm) if a.c else pinassign.lock_text(pm) if a.lock else pinassign.table(pm)))
     return 0
 
 
@@ -556,6 +578,12 @@ def cmd_blocks(a):
     return 0
 
 
+def cmd_brief(a):
+    from . import brief
+    print(brief.brief(" ".join(a.features)))
+    return 0
+
+
 def cmd_guide(a):
     from . import guide
     return guide.show(" ".join(a.topic))
@@ -640,6 +668,13 @@ def main(argv=None):
     p.add_argument("target"); p.add_argument("--what", default="build",
                                              choices=["build", "review", "full", "all", "sch", "pcb", "3d"])
     p.set_defaults(fn=cmd_render)
+    p = sp.add_parser("pins", help="the GPIO map picked from the layout (specs that use \"assign\")")
+    p.add_argument("spec")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--c", action="store_true", help="as a C header")
+    g.add_argument("--qmk", action="store_true", help="as the matrix part of a QMK keyboard.json")
+    g.add_argument("--lock", action="store_true", help='as a "lock" to paste into the spec, so the pins never move')
+    p.set_defaults(fn=cmd_pins)
     p = sp.add_parser("templates", help="list the board templates (keyboard, dev board, charger, HAT, ...)")
     p.set_defaults(fn=cmd_templates)
     p = sp.add_parser("template", help="what a board template sets and checks (with real-board numbers); "
@@ -705,6 +740,8 @@ def main(argv=None):
     p.add_argument("query", nargs="*"); p.set_defaults(fn=cmd_parts)
     p = sp.add_parser("blocks", help="prebuilt circuit blocks (USB-C, regulators, MCUs, LEDs...); names for details, other words filter")
     p.add_argument("name", nargs="*"); p.set_defaults(fn=cmd_blocks)
+    p = sp.add_parser("brief", help="everything to start a spec in one call: template, blocks with ports, parts, starter spec")
+    p.add_argument("features", nargs="+", help='comma-separated, e.g. "4x12 keyboard, ESP32-S3, USB-C data"'); p.set_defaults(fn=cmd_brief)
     p = sp.add_parser("guide", help="print the reference section on a topic (no topic: list sections)")
     p.add_argument("topic", nargs="*"); p.set_defaults(fn=cmd_guide)
     p = sp.add_parser("fmt", help="rewrite specs in the compact one-line-per-part layout")

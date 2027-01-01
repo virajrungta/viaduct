@@ -7,9 +7,10 @@ can print it again at any time. Also saved as reports/REPORT.md.
 
 import json
 import os
+import re
 import sys
 
-from . import kienv, paths
+from . import diagnose, kienv, paths
 
 
 def _load(pdir, fname):
@@ -48,9 +49,9 @@ def collect(pdir, name, timings=None):
         blockers.append("not routed: fix the preflight problems first" if pre_fail else "not routed yet")
     else:
         if drc_err:
-            blockers.append("%d DRC error(s) (reports/drc.json)" % len(drc_err))
+            blockers += diagnose.errors(drc)
         if unconnected:
-            blockers.append("%d unconnected item(s)" % unconnected)
+            blockers.append(diagnose.unconnected(drc, _load(pdir, "placement.json") or {}))
     if parity:
         blockers.append("%d schematic/board mismatch(es)" % parity)
     for i in nz["FAIL"]:
@@ -59,8 +60,9 @@ def collect(pdir, name, timings=None):
         blockers.append("manufacturing files not exported yet (kipcb fab)")
 
     if route is None:      # before routing the placement checks live in preflight
-        attention += ["preflight %s: %s" % (i["check"], i["message"]) for i in pre.get("items", [])
-                      if i["level"] == "WARN"]
+        attention += ["preflight %s: %s%s" % (i["check"], i["message"], (" (fix: %s)" % i["fix"]) if i.get("fix")
+                                              and not i["fix"].startswith("none needed") else "")
+                      for i in pre.get("items", []) if i["level"] == "WARN"]
     attention += ["%s: %s" % (i.get("rule") or "noise", i["message"]) for i in nz["WARN"]]
     attention += build.get("spec_warnings", [])
     attention += build.get("notes", [])
@@ -98,6 +100,22 @@ def _status(r):
     if r["route"] is None:
         return "BUILT, NOT ROUTED"
     return "NEEDS WORK"
+
+
+def grouped(items, keep=1):
+    """Findings of one rule (VD-PWR-02, VD-PWR-02, ...) as one line with a count."""
+    rule = lambda x: (re.match(r"^(VD-[A-Z]+-\d+): ", x) or [None, None])[1]
+    count, seen, out = {}, {}, []
+    for x in items:
+        count[rule(x)] = count.get(rule(x), 0) + 1
+    for x in items:
+        k = rule(x)
+        seen[k] = seen.get(k, 0) + 1
+        if k is None or count[k] <= keep + 1:
+            out.append(x)
+        elif seen[k] <= keep:
+            out.append("%s [and %d more like it in reports/REPORT.md]" % (x, count[k] - keep))
+    return out
 
 
 def text(r, max_attention=8):
@@ -143,9 +161,10 @@ def text(r, max_attention=8):
         lines += ["  - " + x for x in r["blockers"]]
     if r["attention"]:
         lines.append("Check")
-        lines += ["  - " + x for x in r["attention"][:max_attention]]
-        if len(r["attention"]) > max_attention:
-            lines.append("  - ... %d more in reports/REPORT.md" % (len(r["attention"]) - max_attention))
+        items = grouped(r["attention"])
+        lines += ["  - " + x for x in items[:max_attention]]
+        if len(items) > max_attention:
+            lines.append("  - ... %d more in reports/REPORT.md" % (len(items) - max_attention))
     t = r["timings"]
     if t:
         lines.append("Time      %s (total %ds)" % (", ".join("%s %ds" % kv for kv in t.items()),

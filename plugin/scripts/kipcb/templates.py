@@ -483,6 +483,20 @@ def matrix(raw, lay, notes):
                 _hint(d, x=round(cx + dx, 3), y=round(cy + dy, 3), rot=lay.get("diode_rot", 0))
             x_u += w
             width_u = max(width_u, x_u)
+    glow = lay.get("glow") or []
+    if glow:       # underglow on the bottom, on the lines between key rows, which are clear there
+        lines = [len(rows) // 2] if len(rows) > 1 and len(glow) < width_u else list(range(1, len(rows))) or [0]
+        per = int(math.ceil(len(glow) / float(len(lines))))
+        for i, (led, cap) in enumerate(glow):
+            ln, k = i // per, i % per
+            n = min(per, len(glow) - ln * per)
+            k = k if ln % 2 == 0 else n - 1 - k                  # the chain snakes back
+            x, y = margin + (k + 0.5) * width_u * pitch / n, top + lines[ln] * pitch
+            # data out faces the next LED: the other way round, the chain walls in each ground pad
+            turn = 180 if ln % 2 == 0 else 0
+            _hint(_comp(raw, led), x=round(x, 2), y=round(y, 2), rot=turn)
+            _hint(_comp(raw, cap), x=round(x, 2), y=round(y - 2.3, 2), rot=turn)
+        notes.append("%d underglow LEDs on the bottom, between the key rows" % len(glow))
     b = raw.setdefault("board", {})
     b.setdefault("width", round(2 * margin + width_u * pitch, 1))
     b.setdefault("height", round(top + len(rows) * pitch + margin, 1))

@@ -34,7 +34,7 @@ Type one sentence:
 Claude then:
 
 1. **Asks first**: board size, power, which edge each connector sits on, how you'll build it, and anything noise-sensitive.
-2. **Starts from a board template**: 18 board types (keyboard, dev board, USB-C adapter, charger, power supply, motor driver, LED matrix, Pi HAT, motherboard, Eurorack and more). Each has the usual size and layers, a layout pattern for that kind of board, a checklist, and checks tuned to it, all learned from 1,700+ real open-source boards.
+2. **Starts from a board template**: 18 board types (keyboard, dev board, USB-C adapter, charger, power supply, motor driver, LED matrix, Pi HAT, motherboard, Eurorack and more). Each has the usual size and layers, a layout pattern for that kind of board, a checklist, and checks tuned to it, all learned from 1,700+ real open-source boards. On boards with many signals it also picks the microcontroller's pins from the layout, and `kipcb pins` gives you the map for your firmware.
 3. **Picks real parts**: verified building blocks (USB-C, regulators, LiPo charging, ESP32, RP2040, ATmega, LEDs, buttons, sensors) and parts with live JLCPCB stock and prices.
 4. **Draws the schematic** from each chip's datasheet and checks every pin.
 5. **Lays out the board**: connectors flush to their edges, decoupling capacitors at their pins, noisy parts kept apart. It looks at its own renders and fixes what it sees.
@@ -202,6 +202,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.4](https://github.com/virajrungta/viaduct/releases/tag/v3.4) | 2026-12-31 | Viaduct 3.4: 60% fewer tokens per board, one-line keyboards, and pins chosen from the layout |
 | [V3.3.1](https://github.com/virajrungta/viaduct/releases/tag/v3.3.1) | 2026-12-21 | Viaduct 3.3.1: a test fix. The Pi HAT template test checks where the header lands only when KiCad's |
 | [V3.3](https://github.com/virajrungta/viaduct/releases/tag/v3.3) | 2026-12-21 | Viaduct 3.3: board templates, a starting basis for 18 kinds of board, learned from 1,700+ real ones |
 | [V3.2](https://github.com/virajrungta/viaduct/releases/tag/v3.2) | 2026-12-19 | Viaduct 3.2: Viaduct DRC, a check for boards that work well, not just boards that can be made |

@@ -1,0 +1,31 @@
+{
+ "name": "keeb50",
+ "title": "4x12 hot-swap keyboard, ESP32-S3, RGB underglow",
+ "template": "keyboard",
+ "power_nets": "GND VBUS +3V3",
+ "blocks": [
+  {
+   "use": "esp32_s3_wroom1",
+   "assign": "ROW0-3 COL0-11 LED_DIN",
+   "connect": {
+    "USB_DP": "USB_DP",
+    "USB_DN": "USB_DN"
+   }
+  },
+  {
+   "use": "usb_c_data",
+   "params": {
+    "edge": "top"
+   }
+  },
+  {
+   "use": "ldo_ams1117_3v3"
+  }
+ ],
+ "matrix": {
+  "rows": 4,
+  "cols": 12,
+  "hotswap": true,
+  "rgb": 8
+ }
+}

@@ -28,6 +28,7 @@ def _stage_file(pdir):
 
 
 STAGES = ("build", "preflight", "route", "fab")
+STAGED = False           # True with --until / --resume: Claude reads the output between stages
 
 
 def _erc_errors(pdir):
@@ -38,6 +39,8 @@ def _erc_errors(pdir):
 def _checkpoint(done, summary, d, nxt):
     """One line Claude can relay and tick in its checklist: what finished, what's next."""
     from . import estimate
+    if not STAGED:
+        return                        # an unattended run ends with one report (V3.4)
     line = "checkpoint: %s done -- %s" % (done, summary)
     if nxt:
         est, _, _ = estimate.estimate(d)
@@ -226,6 +229,8 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             ui.always(report.text(report.write(pdir, d.name, timings)))
             return 0
     stop = STAGES.index(until) if until in STAGES else len(STAGES)
+    global STAGED
+    STAGED = bool(resume or until in STAGES)
 
     def staged(stage):
         """Save progress after a stage; True if the run should stop here."""
@@ -245,7 +250,8 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
     def mark(stage_name, ok, note=""):
         try:
             progress.stage(pdir, d.name, stage_name, ok, timings.get(stage_name), note, est_txt)
-            ui.always("progress: " + progress.render_line(progress.load(pdir)))
+            if STAGED:
+                ui.always("progress: " + progress.render_line(progress.load(pdir)))
         except Exception:
             pass                      # the checklist is a nicety; never fail a run over it
 
@@ -328,11 +334,12 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             if grown:
                 ui.always("fixes  the board was too crowded for every part to reach its pins; rebuilt at "
                           "%d x %d mm (same spacing) and preflight passes" % grown)
-        fails = preflight.run(pdir, d.name, d)          # print what is left
+        # the report lists what is left, so only a run that stops here prints it in full
+        fails = preflight.run(pdir, d.name, d, quiet=until != "preflight")
         timings["preflight"] = round(time.time() - t)
         if fails:
             mark("preflight", False, "%d problem(s) to fix" % fails)
-            ui.always("preflight  %d problem(s); not routing until they're fixed (fixes above)" % fails)
+            ui.always("preflight  %d problem(s); not routing until they're fixed" % fails)
             ui.always("\n" + report.text(report.write(pdir, d.name, timings)))
             return 1
         ui.always("preflight  ok (%ds)" % timings["preflight"])
@@ -382,7 +389,7 @@ def run(spec_path, out=None, do_fab=True, force=False, passes=100, timeout=600, 
             d.board["width"], d.board["height"] = W, H
             from . import build as buildmod, preflight
             t = time.time()
-            if buildmod.build(spec_path, out, render=True, design=d) == 2 or preflight.run(pdir, d.name, d):
+            if buildmod.build(spec_path, out, render=True, design=d) == 2 or preflight.run(pdir, d.name, d, quiet=True):
                 _restore(prev, pdir)
                 d.board["width"], d.board["height"] = prev_wh
                 ui.always("route  the %d x %d mm rebuild didn't pass preflight; keeping the %.0f x %.0f mm board "

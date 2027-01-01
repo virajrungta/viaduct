@@ -468,7 +468,7 @@ def shrink_to_fit(design, sch_builder, W, H, max_steps=8):
     return W, H, best
 
 
-def build(design, sch_builder, pcb_path, placement=None, pinned=None):
+def build(design, sch_builder, pcb_path, placement=None, pinned=None, on_placed=None):
     notes = []
     pn = pcbnew()
     board = pn.NewBoard(pcb_path)
@@ -522,6 +522,8 @@ def build(design, sch_builder, pcb_path, placement=None, pinned=None):
             notes.extend(log)
     else:
         failed = []
+    if on_placed is not None:         # V3.4: GPIOs are chosen now that the parts have positions
+        sch_builder = on_placed(placement) or sch_builder
 
     ox, oy = ORIGIN
     for c in design.components:

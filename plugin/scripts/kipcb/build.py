@@ -2,9 +2,10 @@
 
 import json
 import os
+import shutil
 
 from . import checks, pcbgen, render as rendermod, schgen
-from . import paths, ui
+from . import kienv, paths, pinassign, ui
 from .spec import Design, SpecError
 
 
@@ -45,11 +46,19 @@ def build(spec_path, out=None, render=True, placement=None, design=None, pinned=
     sch_path = os.path.join(pdir, d.name + ".kicad_sch")
     pcb_path = os.path.join(pdir, d.name + ".kicad_pcb")
 
+    if d.assign:
+        pinassign.restore(d, pdir)
     _write_lib_tables(d, pdir)
     sb = schgen.write(d, sch_path)
     ui.say("schematic: %s" % sch_path)
     # the board step rewrites the .kicad_pro, so it runs before ERC
-    info = pcbgen.build(d, sb, pcb_path, placement, pinned=pinned)
+    def choose_pins(placed):
+        lines, moved = pinassign.assign(d, placed, edit=bool(pinned))
+        for line in lines + pinassign.record(d, pdir):
+            ui.always(line)
+        return schgen.write(d, sch_path) if moved else None
+
+    info = pcbgen.build(d, sb, pcb_path, placement, pinned=pinned, on_placed=choose_pins)
     ui.say("board:     %s (%.1f x %.1f mm, %d layers)" % (pcb_path, info["width"], info["height"],
                                                        int(d.board.get("layers", 2))))
     _write_placement(pdir, info["placement"])
@@ -120,7 +129,12 @@ def _write_placement(pdir, placement):
 
 def _write_lib_tables(d, pdir):
     """Project lib tables for spec-provided libraries, so KiCad's GUI finds them too."""
-    libs = d.raw.get("libraries") or {}
+    libs = {k: dict(v) for k, v in (d.raw.get("libraries") or {}).items()}
+    for nick in {(c.footprint_id or "").split(":")[0] for c in d.components}:
+        own = os.path.join(kienv.OWN_FOOTPRINTS, nick + ".pretty")
+        if nick and nick not in libs.get("footprints", {}) and os.path.isdir(own):
+            shutil.copytree(own, os.path.join(pdir, "libs", nick + ".pretty"), dirs_exist_ok=True)
+            libs.setdefault("footprints", {})[nick] = os.path.join(os.path.abspath(pdir), "libs", nick + ".pretty")
     for kind, fname, head in (("symbols", "sym-lib-table", "sym_lib_table"),
                               ("footprints", "fp-lib-table", "fp_lib_table")):
         entries = libs.get(kind) or {}

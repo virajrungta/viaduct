@@ -11,6 +11,51 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.4 - 2026-12-31
+
+**Viaduct 3.4: 60% fewer tokens per board, one-line keyboards, and pins chosen from the layout**
+
+- **Fewer tokens.** Every call Claude makes re-reads the whole conversation, so the number of calls is what a
+  design costs. V3.4 removes calls: nothing polls a running route any more, one look-up replaces
+  several, the spec is written and run in one step, and the design skill is 40% shorter.
+  Measured in real Claude Code sessions (`benchmarks/v34`), same request, every board ready to order:
+
+  | | V3.3.1 | V3.4 |
+  |---|---|---|
+  | ESP32-C3 sensor board (2 sessions each) | 596k tokens, 10 calls, $0.49 | 239k tokens, 4-5 calls, $0.33 |
+  | 48-key ESP32-S3 keyboard (1 session each) | 655k tokens, 11 calls, $0.55 | 210k tokens, 4 calls, $0.33 |
+
+  Cost falls about a third, less than the tokens, because re-read context is billed at a lower rate.
+- **`kipcb brief "4x12 keyboard, ESP32-S3, USB-C data"`**: everything needed to start, in one call: the
+  template and its checklist, the matching verified blocks with their ports, the parts that still need a
+  look-up, and a starter spec to fill in.
+- **`"matrix": {"rows": 4, "cols": 12}`**: a whole key matrix from one line, with every switch, diode and net.
+  Wide keys are given as widths (`"1.5 1*12 1.5"`). `"hotswap": true` uses Kailh sockets, with a footprint
+  built into Viaduct (KiCad has none), and lists them on the bottom side for assembly. `"rgb": 8` adds
+  WS2812B underglow with its capacitors and 5 V level shifter. A 48-key hot-swap keyboard with an ESP32-S3
+  and underglow routed completely in 3 of 3 runs, about 30 seconds each.
+- **Failures explained in the report.** Unconnected nets are named, with the part they pile up at, and DRC
+  errors are grouped by kind, so nobody has to read `drc.json`. Repeated findings take one line.
+- **Cut-off ground is joined up.** A piece of ground pour isolated between tracks gets its own via where one fits.
+- **`"assign"`: Viaduct picks the GPIOs.** List the signals that can use any pin
+  (`"assign": "ROW0-3 COL0-11"` on a microcontroller block) and the pins are chosen after the parts are
+  placed, so tracks leave the chip on the side they are heading to and don't cross. Boot-strap, debug,
+  flash and input-only pins are never picked on the built-in blocks. Only listed signals move; anything
+  in `connect` stays where the spec put it. Works on any part with a top-level `"assign"`.
+- **`kipcb pins`** prints the map for the firmware: a table, a C header (`--c`), QMK's matrix settings with
+  the diode direction (`--qmk`), or a lock to paste into the spec so the pins never move (`--lock`). An edit
+  keeps the pins in use, and a rebuild that moves one says which.
+- **Routing no longer gives up too early.** It stopped when a second round of short attempts was no better
+  than the first, just before the longer attempts that finish dense boards. A round of longer attempts now
+  always runs first. A board that can't be finished takes a few minutes longer to say so, within the same
+  10-minute limit on attempts.
+- **Measured** (`benchmarks/v33`): a 48-key keyboard with a bare RP2040 always left 5 or more connections in
+  V3.3. With `assign` it routed completely in 2 of 3 runs, and with the routing fix as well in 3 of 3
+  (1.5 to 12 minutes, clean DRC). An ESP32-S3 robot car that finished in 3 of 6 recorded runs finished in
+  3 of 3 with `assign`, each in under 5 minutes.
+- `kipcb check` suggests `assign` when ten or more numbered signals sit on fixed GPIOs, and the keyboard
+  starter uses it.
+
 ## V3.3.1 - 2026-12-21
 
 Viaduct 3.3.1: a test fix. The Pi HAT template test checks where the header lands only when KiCad's

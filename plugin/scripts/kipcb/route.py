@@ -215,6 +215,71 @@ def add_stitching_vias(board, net_name, pitch=5.0, drill=0.3, dia=0.6):
     return added
 
 
+def stitch_islands(board, net_name, drill=0.3, dia=0.6, step=0.2):
+    """A via for each piece of pour the stitching grid missed (V3.4). A small island between
+    tracks is real copper on the net but joined to nothing: one via to the other side's pour
+    connects it. Returns the vias added."""
+    pn = pcbnew()
+    net = board.FindNet(net_name)
+    zones = [z for z in _zones(board) if z.GetNetname() == net_name and not z.GetIsRuleArea()]
+    fills = {lay: [z.GetFilledPolysList(lay) for z in zones if z.GetLayer() == lay] for lay in (pn.F_Cu, pn.B_Cu)}
+    if net is None or not all(fills.values()):
+        return 0
+    code = net.GetNetCode()
+    tracks = list(board.GetTracks())
+    pads = [p for f in board.GetFootprints() for p in f.Pads()]
+    ties = [t.GetPosition() for t in tracks if t.GetClass() == "PCB_VIA" and t.GetNetCode() == code]
+    ties += [p.GetPosition() for p in pads if p.GetNetCode() == code and p.GetAttribute() == pn.PAD_ATTRIB_PTH]
+    keep = mm(dia / 2) + board.GetDesignSettings().m_MinClearance + mm(0.05)
+    # other nets' copper, and every pad: a via in a pad would wick its solder away
+    blocked = [(o, o.GetBoundingBox()) for o in [t for t in tracks if t.GetNetCode() != code] + pads]
+    keepouts = [z for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    keepouts += [z for f in board.GetFootprints() for z in f.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    r, added = mm(dia / 2), 0
+    ring = [(0, 0), (r, 0), (-r, 0), (0, r), (0, -r)] + [(int(a * r * 0.71), int(b * r * 0.71)) for a in (1, -1) for b in (1, -1)]
+
+    def free(q):
+        for o, b in blocked:
+            if (b.GetX() - keep <= q.x <= b.GetRight() + keep and b.GetY() - keep <= q.y <= b.GetBottom() + keep
+                    and o.HitTest(q, int(keep))):
+                return False
+        return not any(z.Outline().Contains(q) for z in keepouts)
+
+    for lay, other in ((pn.B_Cu, pn.F_Cu), (pn.F_Cu, pn.B_Cu)):
+        for poly in fills[lay]:
+            for i in range(poly.OutlineCount()):
+                one = pn.SHAPE_POLY_SET()
+                one.AddOutline(poly.Outline(i))
+                for h in range(poly.HoleCount(i)):
+                    one.AddHole(poly.Hole(i, h))
+                if any(one.Contains(t) for t in ties):
+                    continue
+                bb = poly.Outline(i).BBox()
+                spot, y = None, bb.GetTop()
+                while spot is None and y <= bb.GetBottom():
+                    x = bb.GetLeft()
+                    while x <= bb.GetRight():
+                        around = [pn.VECTOR2I(int(x + dx), int(y + dy)) for dx, dy in ring]
+                        if (one.Contains(around[0]) and all(one.Contains(q) for q in around)
+                                and all(any(f.Contains(q) for f in fills[other]) for q in around) and free(around[0])):
+                            spot = around[0]
+                            break
+                        x += mm(step)
+                    y += mm(step)
+                if spot is None:
+                    continue
+                v = pn.PCB_VIA(board)
+                v.SetPosition(spot)
+                v.SetDrill(mm(drill)); v.SetWidth(mm(dia))
+                v.SetNet(net)
+                board.Add(v)
+                ties.append(spot)
+                added += 1
+    if added:
+        _fill(board)
+    return added
+
+
 def _has_planes(pn, board):
     return any(board.GetLayerType(l) == pn.LT_POWER for l in board.GetEnabledLayers().CuStack())
 
@@ -1012,7 +1077,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
                     in_place = True
                     break
                 ui.say("  not finished in place; more whole-board attempts")
-            if round_best is not None and score is not None and score >= round_best:
+            if _give_up(n, len(plan), score, round_best):
                 ui.say("  no improvement over the last round; stopping here")
                 break
             round_best = score
@@ -1139,6 +1204,7 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         if gnd:
             add_pours(board, gnd, 0.3)
             n = add_stitching_vias(board, gnd)
+            n += stitch_islands(board, gnd)
             ui.say("poured %s on top and bottom, %d stitching vias" % (gnd, n))
     pn.SaveBoard(pcb, board)
     rc = checks.drc(pdir, name)
@@ -1164,6 +1230,13 @@ def route(pdir, name, passes=100, timeout=600, pour=True, attempts_max=4, keep=N
         ui.say("\nFix remaining DRC issues (adjust placement/rules and re-run build + route, "
               "or finish by hand in KiCad).")
     return rc
+
+
+def _give_up(n, strategies, score, round_best):
+    """Stop after a round that was no better than the one before, but only once a round of
+    longer attempts (the third) has run: V3.4. A dense board can look stuck at 20 s per
+    attempt and then finish at 40 s, and stopping after round two never got that far."""
+    return (n >= 3 * strategies and round_best is not None and score is not None and score >= round_best)
 
 
 def _template_routing(pdir):

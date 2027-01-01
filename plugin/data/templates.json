@@ -215,7 +215,7 @@
   ],
   "checklist": [
    "One diode per key, all the same direction (COL2ROW or ROW2COL) matching the firmware",
-   "Controller choice for the key count: a bare RP2040 suits macropads; for full keyboards prefer a module or a coarser-pitch MCU",
+   "Controller choice for the key count: a bare RP2040 works for full keyboards with the matrix on \"assign\"; a module routes faster",
    "Rows and columns named ROWn / COLn so the layout can find the grid",
    "Switch footprint matches the switch (MX, Choc, hotswap socket) and the plate if there is one",
    "USB-C on the top edge where the cable goes, with ESD protection",
@@ -226,7 +226,7 @@
    "Diodes placed by connectivity end up anywhere and the matrix takes many vias: let the grid place them",
    "Ghosting from a missing or reversed diode",
    "Board auto-shrunk below the keycap grid",
-   "On a big board (40+ keys) every row and column converges on the controller: a 0.4 mm-pitch chip (RP2040) becomes the bottleneck and may leave a few connections near it. A controller module (RP2040-Zero, Pro Micro footprint, ESP32-S3 module) or a 0.5 mm+ pitch MCU routes far more easily"
+   "On a big board (40+ keys) every row and column converges on the controller: on a 0.4 mm-pitch chip (RP2040) use \"assign\" for the ROW/COL nets so the pins are picked from the layout; with pins fixed in list order it leaves connections unrouted. A controller module (ESP32-S3) still routes fastest"
   ],
   "starter": {
    "board": {},
@@ -247,7 +247,8 @@
      "use": "ldo_ap2112_3v3"
     },
     {
-     "use": "rp2040_minimal"
+     "use": "rp2040_minimal",
+     "assign": "ROW0-1 COL0-2"
     }
    ]
   },

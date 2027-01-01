@@ -101,9 +101,9 @@ def skill(name, text, v):
                     "The user's defaults (manufacturer, build method, layers) are in\n"
                     "`kipcb settings` (see *The kipcb engine* above)",
                     where)
-        text = _sub(text, "Claude Code's status bar also shows the bar live when the user kept the\n"
-                          "plugin's \"Show design progress in the status bar\" option on (the default);\n"
-                          "nothing to set up.\n", "", where)
+        text = _sub(text, " Claude Code's status bar shows the\nprogress live from then on.", "", where)
+        text = _sub(text, "Each check re-reads the whole conversation, and the user already sees\n"
+                          "live progress in the status bar.", "Each check re-reads the whole conversation.", where)
         return text
     text = _sub(text, " " + ON_PATH if " " + ON_PATH in text else ON_PATH + "\n", "", where)
     # the engine section goes after the skill's first heading line
@@ -220,4 +220,6 @@ def check(out):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1].startswith("-"):
+        sys.exit("usage: build_lite.py [output folder]")
     print("built", build(sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "lite")))

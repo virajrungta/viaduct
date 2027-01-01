@@ -48,6 +48,25 @@ shows ports, optional ports, defaults and parameters.
   become no-connects, so you don't list them. Bus ports a block marks
   `autojoin` (USB_DP/DN, SWDIO/SWCLK, NRST, EN/IO0, DTR/RTS) instead join a
   same-named net when another block or the spec has one.
+- **`"assign": "ROW0-3 COL0-11"`** on a microcontroller block lets Viaduct pick the
+  GPIO for each listed net after placement, so tracks leave the chip on the side they
+  are heading to and don't cross. Use it for plain digital signals that can go on any
+  pin (key matrix, LEDs, buttons, enables); keep `connect` for buses, ADC and PWM pins
+  with a fixed function, or when firmware already exists. Boot-strap, debug, flash and
+  input-only pins are never picked. The long form is `{"nets": "...", "pins": "GPIO2-20",
+  "lock": {"ROW0": "GPIO5"}}`. For a part that isn't a block, use a top-level
+  `"assign": {"U1": {"nets": "...", "pins": "PA0-7 PB0"}}`. `kipcb pins <spec>` prints
+  the map (`--c` header, `--qmk` matrix, `--lock` to freeze it). Edits keep pins in use;
+  a full rebuild may move them and says so.
+- **`"matrix": {"rows": 4, "cols": 12}`** (top level) is a whole key matrix: a switch
+  `SWn` and a diode `Dn` per key, nets `COLn` and `ROWn`, diodes COL2ROW (QMK's name),
+  and the keyboard template's grid. Rows with other key widths are strings of widths
+  in u: `{"rows": ["1*13 2", "1.5 1*12 1.5"]}` (1, 1.25, 1.5, 1.75, 2, 2.25, 2.75, 6.25).
+  `"hotswap": true` uses Kailh MX sockets (soldered on the bottom). `"rgb": 8` adds eight
+  WS2812B underglow LEDs on the bottom with their capacitors and a 5 V level shifter:
+  connect `LED_DIN` to the microcontroller and `VBUS` to 5 V.
+  Optional: `"footprint"` (default Cherry MX PCB-mount; `{w}` in it becomes the width),
+  `"diode": {...}` and `"place"` for every switch. Name the same nets in `assign`.
 - **`"omit": ["R1"]`** drops parts from a block by their ref inside the block
   (`kipcb blocks <name>` lists them), e.g. the 120 ohm terminator of an RS-485
   or CAN node in the middle of a bus.
