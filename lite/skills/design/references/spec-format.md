@@ -229,11 +229,9 @@ Dual op-amps, logic gates and similar get one schematic symbol per unit
 ## Custom parts (not in KiCad's libraries)
 
 1. Prefer an equivalent stock part (same package and pinout) if one exists.
-2. Otherwise fetch the part from LCSC/EasyEDA with the open-source
-   `easyeda2kicad` tool. Ask the user before installing it:
-   `pip install easyeda2kicad`, then
-   `easyeda2kicad --full --lcsc_id=C2040 --output ./lib/easyeda`
-   This creates `./lib/easyeda.kicad_sym` and `./lib/easyeda.pretty`. Add
+2. Otherwise use a part library the user already has or exports themselves, for example
+   from EasyEDA or the part maker's website, saved as `./lib/easyeda.kicad_sym` and
+   `./lib/easyeda.pretty`. Add
    `"libraries": {"symbols": {"easyeda": "./lib/easyeda.kicad_sym"}, "footprints": {"easyeda": "./lib/easyeda.pretty"}}`
    and reference `easyeda:<SymbolName>`. Check pins with `kipcb sym-info`, and
    check pads with `kipcb fp-info` against the datasheet: third-party footprints

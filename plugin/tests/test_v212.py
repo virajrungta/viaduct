@@ -45,19 +45,20 @@ class LiteEditionTests(unittest.TestCase):
         self.assertNotIn("hooks", m)
         self.assertNotIn("userConfig", m)
 
-    def test_every_skill_installs_the_matching_engine(self):
+    def test_every_skill_finds_the_engine_and_installs_nothing(self):
         for name in ("design", "fab", "inquiry", "review"):
             text = self.read("skills/%s/SKILL.md" % name)
             self.assertIn("## The kipcb engine", text, name)
-            self.assertIn("releases/download/v9.9/viaduct-engine-v9.9.tar.gz", text, name)
-            self.assertIn("AskUserQuestion before downloading", text, name)
+            self.assertIn(".viaduct/kipcb/plugin/bin/kipcb", text, name)
+            self.assertIn("version isn't 9.9", text, name)
+            self.assertNotIn("releases/download", text, name)
             self.assertNotIn("on PATH", text, name)
             self.assertNotIn("bin/kipcb`)", text, name)
         for name in ("design", "fab", "inquiry", "review"):
             self.assertNotIn("user_config", self.read("skills/%s/SKILL.md" % name), name)
         self.assertIn("kipcb settings --save", self.read("skills/design/SKILL.md"))
         self.assertNotIn("status bar", self.read("skills/design/SKILL.md"))
-        self.assertIn(".viaduct/engine/9.9/plugin/bin/kipcb", self.read("agents/circuit-reviewer.md"))
+        self.assertIn(".viaduct/kipcb/plugin/bin/kipcb", self.read("agents/circuit-reviewer.md"))
 
     def test_check_catches_code(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1,4 +1,4 @@
-"""Build the kipcb engine archive that the directory edition (lite/) downloads.
+"""Build the kipcb engine archive that the directory edition's README (lite/README.md) links to.
 
     python3 tools/engine_tarball.py VERSION OUT.tar.gz     # prints the archive's SHA-256
 
@@ -7,7 +7,7 @@ tracks or would track (ignored files such as generated example projects, caches 
 plugin/data/knowledge.json are left out). It is reproducible: entries are sorted, and
 times, owners and modes are fixed, so the same tree always gives the same checksum.
 scripts/release.sh builds it before committing, writes the checksum to ../engine.sha256
-(which tools/build_lite.py puts into lite/'s install steps), and uploads this exact
+(which tools/build_lite.py puts into lite/README.md's install steps), and uploads this exact
 file to the GitHub release.
 """
 import gzip

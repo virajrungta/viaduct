@@ -202,6 +202,7 @@ The latest versions are below. Every version is in [RELEASES.md](plugin/RELEASES
 
 | Version | Date | What's new |
 |---|---|---|
+| [V3.4.1](https://github.com/virajrungta/viaduct/releases/tag/v3.4.1) | 2027-01-02 | Viaduct 3.4.1: a directory edition that installs nothing, with a clearer listing |
 | [V3.4](https://github.com/virajrungta/viaduct/releases/tag/v3.4) | 2026-12-31 | Viaduct 3.4: 60% fewer tokens per board, one-line keyboards, and pins chosen from the layout |
 | [V3.3.1](https://github.com/virajrungta/viaduct/releases/tag/v3.3.1) | 2026-12-21 | Viaduct 3.3.1: a test fix. The Pi HAT template test checks where the header lands only when KiCad's |
 | [V3.3](https://github.com/virajrungta/viaduct/releases/tag/v3.3) | 2026-12-21 | Viaduct 3.3: board templates, a starting basis for 18 kinds of board, learned from 1,700+ real ones |

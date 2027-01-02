@@ -1,4 +1,4 @@
-"""V3.0.1: the engine archive lite/ downloads is reproducible and pinned by SHA-256."""
+"""V3.0.1: the engine archive lite/README.md links to is reproducible and pinned by SHA-256."""
 
 import hashlib
 import importlib.util
@@ -50,9 +50,9 @@ class LitePinsChecksumTests(unittest.TestCase):
         lite = _load("build_lite")
         with tempfile.TemporaryDirectory() as tmp:
             out = lite.build(os.path.join(tmp, "lite"), version="9.9")
-            text = open(os.path.join(out, "skills", "design", "SKILL.md"), encoding="utf-8").read()
-        line = next(l for l in text.splitlines() if "tar -xzf" in l)
-        self.assertIn('= "%s" && tar -xzf' % ("0" * 64), line)
+            text = open(os.path.join(out, "README.md"), encoding="utf-8").read()
+        self.assertIn('= "%s" ] &&' % ("0" * 64), text)
+        self.assertLess(text.index("0" * 64), text.index("tar -xzf"))     # checked before unpacking
         self.assertIn("releases/download/v9.9/viaduct-engine-v9.9.tar.gz", text)
 
     def test_release_build_needs_a_matching_checksum(self):

@@ -10,7 +10,7 @@
     {
       "name": "viaduct",
       "source": "./plugin",
-      "description": "Idea-to-PCB design with KiCad: schematic, placement, autorouting, checks and fab outputs."
+      "description": "Design a PCB from a plain-English description: schematic, real parts, layout and routing in KiCad, checked and exported as Gerbers, BOM and pick-and-place files."
     }
   ]
 }

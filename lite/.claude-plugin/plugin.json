@@ -1,8 +1,8 @@
 {
   "name": "viaduct",
-  "displayName": "Viaduct",
-  "version": "3.4",
-  "description": "Describe a circuit board and get a manufacturable KiCad PCB: requirements, parts, schematic, placement, autorouting, ERC/DRC and fab outputs. Downloads its open-source engine on first use, after asking.",
+  "displayName": "Viaduct PCB Design",
+  "version": "3.4.1",
+  "description": "Design a PCB from a plain-English description: schematic, real parts, layout and routing in KiCad, checked and exported as Gerbers, BOM and pick-and-place files. Needs KiCad 9, Java and Viaduct's free engine, which you install from the README.",
   "author": {
     "name": "Viraj Rungta"
   },
@@ -12,6 +12,8 @@
   "keywords": [
     "viaduct",
     "pcb",
+    "pcb-design",
+    "circuit-board",
     "kicad",
     "electronics",
     "hardware",

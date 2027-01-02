@@ -11,6 +11,19 @@ release and publishes it on GitHub.
 
 _Nothing yet._
 
+## V3.4.1 - 2027-01-02
+
+**Viaduct 3.4.1: a directory edition that installs nothing, with a clearer listing**
+
+- **The edition for Claude's plugin directory no longer has Claude download software.** You
+  install Viaduct's engine yourself, once, with the checksum-verified steps in its README. Its
+  skills only check that the engine is there and say what's missing. The build now refuses any
+  install command in that edition's skills.
+- That README now covers example requests, installation, what runs on your computer, what goes
+  online, limits and where to get help.
+- The plugin is now shown as "Viaduct PCB Design", with a description that says what it does.
+  Its name, commands and install steps from GitHub haven't changed.
+
 ## V3.4 - 2026-12-31
 
 **Viaduct 3.4: 60% fewer tokens per board, one-line keyboards, and pins chosen from the layout**

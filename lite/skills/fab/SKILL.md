@@ -8,33 +8,19 @@ argument-hint: "[project dir or .kicad_pro]"
 
 ## The kipcb engine
 
-This plugin drives `kipcb`, Viaduct's open-source KiCad engine (MIT,
-https://github.com/virajrungta/viaduct), which runs on the user's computer.
-Below, `kipcb` means `"$HOME/.viaduct/engine/3.4/plugin/bin/kipcb"`; always call
-it by that full path. Before the first kipcb command in a session:
+This plugin uses `kipcb`, Viaduct's open-source KiCad engine, which the user installs
+themselves. Below, `kipcb` means `"$HOME/.viaduct/kipcb/plugin/bin/kipcb"`; always call it
+by that full path. Before the first kipcb command in a session, run `kipcb --version`.
 
-1. Check it's there: `test -x "$HOME/.viaduct/engine/3.4/plugin/bin/kipcb" && echo installed`
-2. If it isn't, tell the user Viaduct needs its engine: release V3.4 of the
-   open-source Viaduct repo, downloaded once from GitHub (about 3 MB) into
-   `~/.viaduct/engine/3.4`. Ask with AskUserQuestion before downloading. If they
-   agree, run these commands. The download is pinned to release V3.4 and to its
-   SHA-256 checksum, and it's unpacked only if the checksum matches:
-
-   ```bash
-   mkdir -p "$HOME/.viaduct/engine/3.4"
-   curl -fsSL -o "$HOME/.viaduct/engine/v3.4.tar.gz" https://github.com/virajrungta/viaduct/releases/download/v3.4/viaduct-engine-v3.4.tar.gz
-   test "$( (sha256sum "$HOME/.viaduct/engine/v3.4.tar.gz" 2>/dev/null || shasum -a 256 "$HOME/.viaduct/engine/v3.4.tar.gz") | cut -d' ' -f1)" = "e079e50fd6d0960645be64dadf106cbabbc4ee55c7ffded141f2ea158efe62bc" && tar -xzf "$HOME/.viaduct/engine/v3.4.tar.gz" -C "$HOME/.viaduct/engine/3.4" --strip-components=1 && echo verified
-   ```
-
-   If the last command doesn't print `verified`, the checksum didn't match: delete
-   `~/.viaduct/engine/v3.4.tar.gz` and the empty `~/.viaduct/engine/3.4` folder, don't
-   run anything from the download, and tell the user to reinstall Viaduct from its
-   GitHub page.
-
-   Then run `kipcb doctor` and tell the user plainly what's missing, if anything
-   (KiCad 9 and Java 21+; `kipcb doctor` prints the install commands). If they
-   decline, say that boards can't be built or checked without it, and help with
-   what doesn't need it.
+- **If it isn't there**, tell the user Viaduct needs its engine, and that the steps are
+  under "Install the engine" in the plugin's README:
+  https://github.com/virajrungta/viaduct/tree/main/lite#install-the-engine
+  Don't download or install it, KiCad, Java or the autorouter for them. Until it's
+  installed, help with what doesn't need it: requirements, part choices, circuit questions.
+- **If its version isn't 3.4.1**, say once that the README has the matching version, and carry on.
+- `kipcb doctor` says whether KiCad 9, Java 21+ and the autorouter are ready. Tell the user
+  plainly what's missing and leave installing it to them. The same goes for any other
+  program or package that kipcb's output or guides suggest.
 
 The user's defaults (manufacturer, build method, layer count, learning) are in
 `kipcb settings`: JLCPCB, assembled by the manufacturer, auto layers and learning on

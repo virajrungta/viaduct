@@ -1,8 +1,8 @@
 {
   "name": "viaduct",
-  "displayName": "Viaduct",
-  "version": "3.4",
-  "description": "Viaduct: describe a circuit board and get a manufacturable KiCad PCB: requirements, part selection, schematic, placement, autorouting, ERC/DRC and fab outputs (Gerbers, BOM, pick-and-place).",
+  "displayName": "Viaduct PCB Design",
+  "version": "3.4.1",
+  "description": "Design a PCB from a plain-English description: schematic, real parts, layout and routing in KiCad, checked and exported as Gerbers, BOM and pick-and-place files.",
   "author": {
     "name": "Viraj Rungta"
   },
@@ -12,6 +12,8 @@
   "keywords": [
     "viaduct",
     "pcb",
+    "pcb-design",
+    "circuit-board",
     "kicad",
     "electronics",
     "hardware",
